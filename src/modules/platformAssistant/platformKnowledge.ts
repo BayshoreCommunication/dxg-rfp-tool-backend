@@ -312,7 +312,7 @@ export const PLATFORM_FACTS: readonly PlatformFact[] = Object.freeze([
     id: "platform:intelligence:scoring",
     title: "Scoring and starting scores",
     content:
-      "Each vendor is scored against weighted criteria. Where the user has not scored a criterion themselves, RFPilot supplies a starting score worked out from the cited evidence and labels it 'RFPilot starting score' — it is a starting point, not a judgement, and the user's own score replaces it. A criterion with no requirement mapped to it cannot be scored from evidence and is shown as not scored rather than as zero. RFPilot has one user per proposal, so there is no panel of reviewers.",
+      "Each vendor is scored against weighted criteria. Where the user has not scored a criterion themselves, RFPilot supplies a starting score worked out from the cited evidence and labels it 'RFPilot starting score' — it is a starting point, not a judgement, and the user's own score replaces it. A criterion with no requirement mapped to it cannot be scored from evidence and is shown as not scored rather than as zero. RFPilot does not ask for a panel of reviewers: one person's scores are enough to rank the vendors.",
     keywords: [
       "score",
       "scoring",

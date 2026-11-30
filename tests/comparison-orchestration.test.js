@@ -77,7 +77,7 @@ test("recommendation policy applies eligibility gates, human scores, close-call 
   assert.deepEqual(close.confidenceReasons, ["close_score_margin"]);
 });
 
-test("one scorer is not treated as a problem, because RFPilot has one user per proposal", () => {
+test("one scorer is not treated as a problem, because RFPilot never asks for a reviewer panel", () => {
   // There is no UI to assign a second evaluator, so warning that fewer than two
   // contributed asked for something the product cannot do.
   const single = buildVendorRecommendation({ participants: [{ participantId: "a", vendorLabel: "Alpha", score: 90, evaluatorCount: 1, maxCriterionSpread: 0 }, { participantId: "b", vendorLabel: "Beta", score: 80, evaluatorCount: 1, maxCriterionSpread: 0 }], requirements: [], risks: [] });
