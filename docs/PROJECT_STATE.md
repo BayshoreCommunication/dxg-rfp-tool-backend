@@ -1,6 +1,6 @@
 # RFPilot AI — Project State & Handoff
 
-**Last updated:** 2026-11-24 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run, company single sign-on is untested on production, and ORG-503 is open. See "Organization accounts", "After the release" and "Before launch" below.
+**Last updated:** 2026-11-30 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run (the production-copy rehearsal has to be repeated with the merged fix, #84), company single sign-on is untested on production, and ORG-503 is open (#95). See "Organization accounts", "After the release" and "Before launch" below.
 
 This is the single document to read before picking the project up. It records
 what exists, why it is built the way it is, what is deliberately not done, and
@@ -555,18 +555,19 @@ production or staging copy was available. Results, timings, findings and the ste
   (dry run included), so it cannot share the database with a serving API, and a suspended
   customer becomes an active Planner in their holding tenant.
 
-### Proposal edit and create no longer accept server-owned fields (2026-11-24, in review)
+### Proposal edit and create no longer accept server-owned fields (2026-11-24, merged and on `production`)
 
 `PUT /api/proposals/:id` and `POST /api/proposals` wrote any field a client sent, including
 `organizationId`, `isArchived`/`archivedAt` and (through dotted keys) `lifecycle.*`. Client
 payloads now pass an allow-list (`proposalFieldOwnership.ts`; `DECISIONS.md`, 2026-11-24), a
 payload naming another organization is refused with 400 and audited, and the write repository
-refuses such updates whatever its caller passes. Not deployed until this merges and is released.
+refuses such updates whatever its caller passes. Merged as PR #157 on 2026-11-24 and on the
+`production` branch the same day (PR #158).
 Open: whether production was affected has not been checked (read-only queries are in the pull
 request); `PATCH /api/proposals/:id/meta` still accepts `viewsCount`; the settings update route
 has the same body-to-`$set` shape and is not fixed here.
 
-### Tenancy migration: production-copy rehearsal failed, fix in review (2026-11-23)
+### Tenancy migration: production-copy rehearsal failed, fix merged, rehearsal owed (2026-11-23)
 
 The first rehearsal of the ORG-107 migration on a copy of production (2026-11-23) found a
 critical defect: a customer who had acted on another customer's proposal took that proposal's
@@ -574,7 +575,8 @@ Postgres reference and all its AI data into their own holding tenant, depending 
 order, while the dry run double-counted and the verifier passed
 (`docs/runbooks/ORG_TENANCY_REHEARSAL.md`, finding 9).
 
-- Fixed on branch `fix/tenancy-move-owner-wins` (not merged at the time of writing): a
+- Fixed in PR #153 (`fix/tenancy-move-owner-wins`, merged 2026-11-23, on the `production` branch
+  the same day, PR #154): a
   proposal's Postgres data follows the proposal's owner (`DECISIONS.md`, 2026-11-23), the dry
   run counts each row once, and the verifier has a fourth check, `proposalDataFollowsProposal`.
 - Proven on the integration database only, in both processing orders. **Not run against
@@ -585,7 +587,8 @@ order, while the dry run double-counted and the verifier passed
   hanging off two customers' proposals by plain keys fails the verifier afterwards. The
   verifier's report counts both before an apply (`preflight`); no remedy is built. If the
   production copy has such rows the cutover is a no-go until one is decided.
-- The cutover stays blocked until that repeated rehearsal passes.
+- The cutover stays blocked until that repeated rehearsal passes. Tracked in issue #84, whose
+  rehearsal and timing criteria are open; as of 2026-11-30 no repeated run is recorded.
 
 ### Tenancy cutover runbook (ORG-502, 2026-11-11)
 
@@ -709,7 +712,7 @@ production data).
   on a generated fixture in local Docker, up to 150 customers. A first rehearsal on
   a copy of production (2026-11-23) failed: the migration put one customer's
   Postgres proposal data in another customer's tenant (rehearsal finding 9). The
-  fix is in review; the production-copy rehearsal has to be run again with it.
+  fix is merged (PR #153); the production-copy rehearsal has to be run again with it (#84).
 - The cutover runbook (ORG-502) makes that snapshot rehearsal a hard go/no-go and
   has seven steps marked "operator to confirm" against the production deployment.
 - Decisions to record before cutover: (a) the apply makes every moved customer an
