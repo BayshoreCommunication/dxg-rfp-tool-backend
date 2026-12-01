@@ -39,7 +39,7 @@ test("authenticated proposal reads bypass the public IP/grant rate-limit bucket"
   );
   assert.match(
     route,
-    /router\.get\("\/:id", validateProposalId, optionalAuth, rateLimitPublicProposal, requirePublicGrant/,
+    /router\.get\("\/:id", validateProposalId, optionalAuth, rateLimitPublicProposal, vendorPortalOpen, requirePublicGrant/,
   );
   assert.doesNotMatch(
     route,
