@@ -38,6 +38,15 @@ export const mongoPublicAccessRepository: PublicAccessRepository = {
     const grant = await PublicAccessGrant.findOne({ tokenHash }).select("organizationId").lean<{ organizationId?: unknown } | null>();
     return grant?.organizationId ? String(grant.organizationId) : null;
   },
+  async liveVendorLinkOrganizationOf(tokenHash, resourceId, now) {
+    // The same liveness filter as consume, without using the grant.
+    // scope-exempt: the hashed token is the credential; only the grant's organization is read
+    const grant = await PublicAccessGrant.findOne({
+      tokenHash, purpose: "vendor:submit", resourceId, revokedAt: null, expiresAt: { $gt: now },
+      $expr: { $or: [{ $eq: ["$maxUses", null] }, { $lt: ["$useCount", "$maxUses"] }] },
+    }).select("organizationId").lean<{ organizationId?: unknown } | null>();
+    return grant?.organizationId ? String(grant.organizationId) : null;
+  },
   async revoke(id, organizationId, reason) {
     const result = await PublicAccessGrant.updateOne({ _id: id, organizationId, revokedAt: null }, { $set: { revokedAt: new Date(), revokeReason: reason } });
     return result.modifiedCount === 1;

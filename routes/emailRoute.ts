@@ -10,6 +10,7 @@ import {
   sendProposalEmailCampaign,
 } from "../controller/emailController";
 import { authenticate } from "../middleware/auth";
+import { requirePlanFeatureUnless } from "../src/modules/entitlements/http/planGate";
 
 const router = Router();
 
@@ -19,7 +20,13 @@ router.get("/click/:trackingId", markEmailClicked);
 router.get("/vendor-click/:trackingId", markVendorResponseClicked);
 
 // Protected endpoints
-router.post("/send", authenticate, sendProposalEmailCampaign);
+/* A vendor invitation carries the vendor-response link, so it needs the vendor responses plan
+   feature. A question email to the client carries no vendor link and is open on every plan. */
+const invitationsNeedVendorResponses = requirePlanFeatureUnless(
+  (req) => req.body?.kind === "question",
+  "vendorResponses",
+);
+router.post("/send", authenticate, invitationsNeedVendorResponses, sendProposalEmailCampaign);
 router.get("/", authenticate, getEmailCampaigns);
 router.get("/stats", authenticate, getEmailStats);
 router.delete("/proposal/:proposalId", authenticate, deleteEmailCampaignsByProposal);

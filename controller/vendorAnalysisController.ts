@@ -67,6 +67,12 @@ const context = (req: AuthRequest) => {
     });
   };
 
+/** Lets the review offer "Download review" only where the export is served. */
+const withExportFlag = <T extends object>(analysis: T) => ({
+  ...analysis,
+  exportEnabled: vendorAnalysisExportEnabled(),
+});
+
 export const createVendorAnalysis = async (req: AuthRequest, res: Response) => {
   try {
     const c = context(req),
@@ -107,20 +113,22 @@ export const latestVendorAnalysis = async (req: AuthRequest, res: Response) => {
   try {
     const c = context(req);
     res.json({
-      data: await vendorAnalysisRepository.read({
-        ...c,
-        vendorResponseMongoId: mongoId(
-          req.params.responseId,
-          "VENDOR_RESPONSE_NOT_FOUND",
-          "Vendor response was not found.",
-        ),
-        proposalMongoId: mongoId(
-          req.query.proposalId,
-          "PROPOSAL_ID_REQUIRED",
-          "A valid proposalId is required.",
-          400,
-        ),
-      }),
+      data: withExportFlag(
+        await vendorAnalysisRepository.read({
+          ...c,
+          vendorResponseMongoId: mongoId(
+            req.params.responseId,
+            "VENDOR_RESPONSE_NOT_FOUND",
+            "Vendor response was not found.",
+          ),
+          proposalMongoId: mongoId(
+            req.query.proposalId,
+            "PROPOSAL_ID_REQUIRED",
+            "A valid proposalId is required.",
+            400,
+          ),
+        }),
+      ),
     });
   } catch (e) {
     handle(res, e);
@@ -131,21 +139,23 @@ export const readVendorAnalysis = async (req: AuthRequest, res: Response) => {
   try {
     const c = context(req);
     res.json({
-      data: await vendorAnalysisRepository.read({
-        ...c,
-        vendorResponseMongoId: mongoId(
-          req.params.responseId,
-          "VENDOR_RESPONSE_NOT_FOUND",
-          "Vendor response was not found.",
-        ),
-        proposalMongoId: mongoId(
-          req.query.proposalId,
-          "PROPOSAL_ID_REQUIRED",
-          "A valid proposalId is required.",
-          400,
-        ),
-        runId: runId(req.params.runId),
-      }),
+      data: withExportFlag(
+        await vendorAnalysisRepository.read({
+          ...c,
+          vendorResponseMongoId: mongoId(
+            req.params.responseId,
+            "VENDOR_RESPONSE_NOT_FOUND",
+            "Vendor response was not found.",
+          ),
+          proposalMongoId: mongoId(
+            req.query.proposalId,
+            "PROPOSAL_ID_REQUIRED",
+            "A valid proposalId is required.",
+            400,
+          ),
+          runId: runId(req.params.runId),
+        }),
+      ),
     });
   } catch (e) {
     handle(res, e);

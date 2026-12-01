@@ -21,7 +21,7 @@ import { clearProposalAward, getProposalStatusHistory, markProposalAwarded } fro
 import { authenticate, createAuthenticate, authorizeAction, type AuthRequest } from "../middleware/auth";
 import { generateProposalUploadTicket, verifyProposalUploadTicket } from "../config/jwt";
 import { uploadProposalDocs } from "../middleware/upload";
-import { requirePublicGrant } from "../middleware/publicAccess";
+import { requirePublicGrant, vendorPortalOpen } from "../middleware/publicAccess";
 import { grantAndIpIdentity, securityRateLimit } from "../middleware/securityRateLimit";
 
 const router = Router();
@@ -80,7 +80,9 @@ router.post("/upload-ticket", authenticate, authorizeAction("proposal:write"), (
 router.post("/upload-files/direct", createAuthenticate(verifyProposalUploadTicket), authorizeAction("proposal:write"), uploadProposalDocs, uploadProposalFiles);
 
 /* Routes accessible with or without auth — different controller per case */
-router.get("/:id", validateProposalId, optionalAuth, rateLimitPublicProposal, requirePublicGrant(["proposal:view", "vendor:submit"]), (req: Request, res: Response) => {
+// vendorPortalOpen closes the proposal read a vendor link opens when the organization's plan has no
+// vendor responses; view links and signed-in members pass through.
+router.get("/:id", validateProposalId, optionalAuth, rateLimitPublicProposal, vendorPortalOpen, requirePublicGrant(["proposal:view", "vendor:submit"]), (req: Request, res: Response) => {
   if ((req as AuthRequest).user) return getProposalById(req as AuthRequest, res);
   return getProposalByIdPublic(req, res);
 });
