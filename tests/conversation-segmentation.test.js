@@ -192,3 +192,34 @@ test("extraction chains only for conversation sources that cleared the gates", (
   const handler = read("src/modules/durableJobs/sourceSecurityHandler.ts");
   assert.ok(handler.includes("chainConversationExtraction("), "the scan handler chains extraction");
 });
+
+test("a first message with a day-first date and a headcount closes into extraction", () =>
+  enabled(() => {
+    // Reported 2026-11-30: "AI Summit on 14 February 2027 with about 100 guests"
+    // stayed open because the date hint only knew "February 14". Nothing closed
+    // the segment afterwards, so the planner's details were never extracted and
+    // the guided questions asked for the date again.
+    const briefs = [
+      "I am organizing the AI Summit on 14 February 2027 with about 100 guests. I need to create a proposal to send to the vendors.",
+      "AI Summit, 14 febrary 2027, 100 people. Need a proposal for vendors.",
+      "AI Summit on 2/14/2027 for 100 attendees",
+      "AI Summit on 14.02.27 for 100 guests",
+      "AI Summit on the 14th of Feb, 100 pax",
+      "AI Summit in February 2027 for 100 people",
+      "AI Summit on Feb. 14th with 100 delegates",
+    ];
+    for (const brief of briefs) {
+      assert.equal(isSelfContainedBrief(brief), true, brief);
+      assert.equal(evaluateSegment({ turns: [turn("m1", brief)], now: NOW }).reason, "rich_turn", brief);
+    }
+  }));
+
+test("headcount words and day-first dates count as requirements, small talk still does not", () =>
+  enabled(() => {
+    for (const text of ["about 100 people", "14 March", "the 3rd of June", "2027-02-14", "14/02/2027"])
+      assert.equal(isSubstantive(text), true, text);
+    for (const text of ["thanks, talk at 3", "ok sounds good", "see you at 10"])
+      assert.equal(isSubstantive(text), false, text);
+    // One value on its own still waits, so a correction can join it.
+    assert.equal(evaluateSegment({ turns: [turn("m1", "about 120 people")], now: NOW }).extract, false);
+  }));

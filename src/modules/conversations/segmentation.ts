@@ -35,6 +35,8 @@ const REQUIREMENT_HINT_WORDS = [
   "stream", "hybrid", "virtual", "rig", "power", "budget", "union",
   "breakout", "keynote", "session", "load[- ]?in", "strike", "camera",
   "caption", "mic", "projector", "projection", "lighting", "crew", "date", "deadline",
+  // Headcount words: "100 people" is as much a requirement as "100 guests".
+  "people", "pax", "participant", "delegate", "headcount",
 ] as const;
 const requirementHints = (flags: string) => new RegExp(
   "\\b(?:" +
@@ -43,7 +45,26 @@ const requirementHints = (flags: string) => new RegExp(
   flags,
 );
 const REQUIREMENT_HINTS = requirementHints("i");
-const DATE_HINT = /\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2})\b/i;
+// A month name, tolerant of the misspellings people type into a chat box
+// ("Febrary", "Sept"). A false positive costs one extraction call; a missed date
+// leaves the planner's first message unread.
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
+// Dates as planners write them: ISO (2027-02-14), numeric either way round
+// (2/14/2027, 14.02.27), month first ("February 14", "Feb. 14th") and day first
+// ("14 February 2027", "14th of Feb"). Day-first was missing, so a brief like
+// "AI Summit on 14 February 2027 for 100 guests" never closed into extraction.
+const DATE_HINT = new RegExp(
+  "\\b(?:" +
+    [
+      "\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}",
+      "\\d{1,2}[-/.]\\d{1,2}[-/.](?:\\d{4}|\\d{2})",
+      `${MONTH}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?`,
+      `${MONTH}\\.?\\s+\\d{4}`,
+      `\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}`,
+    ].join("|") +
+    ")\\b",
+  "i",
+);
 
 export type SegmentTurn = { id: string; content: string; createdAt: Date };
 export type SegmentReason = "idle" | "turns" | "explicit" | "rich_turn";

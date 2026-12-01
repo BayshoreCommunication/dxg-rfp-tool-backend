@@ -16,6 +16,15 @@ export interface ProposalWriteRepository {
     ownerUserId: string;
   }): Promise<{ isCopy: boolean } | null>;
 
+  /**
+   * The stored schedule values the proposal-due-date rule needs (optional:
+   * when a repository does not provide it, the save skips the rule).
+   */
+  findOwnedScheduleById?(input: {
+    proposalId: string;
+    ownerUserId: string;
+  }): Promise<{ proposalSubmissionDueDate?: unknown; eventStartDate?: unknown; showStartDate?: unknown } | null>;
+
   updateOwnedById(input: {
     proposalId: string;
     ownerUserId: string;

@@ -229,9 +229,10 @@ test("catch-all detection targets broad missing-field issues, not small conflict
   const venueQuestion = IMPORTANT_FIELD_QUESTIONS.find((field) => field.path === "/content/venueSchedule/venueName");
   assert.match(venueQuestion.prompt, /use Skip/i);
   assert.doesNotMatch(venueQuestion.prompt, /Not selected/i);
-  const stateIndex = IMPORTANT_FIELD_QUESTIONS.findIndex((field) => field.path === "/content/venueSchedule/venueState");
-  const cityIndex = IMPORTANT_FIELD_QUESTIONS.findIndex((field) => field.path === "/content/venueSchedule/venueCity");
-  assert.ok(cityIndex >= 0 && cityIndex < stateIndex, "city is asked before the state fallback");
+  // City and state are asked together, never as a separate state question.
+  assert.equal(IMPORTANT_FIELD_QUESTIONS.findIndex((field) => field.path === "/content/venueSchedule/venueState"), -1);
+  const location = IMPORTANT_FIELD_QUESTIONS.find((field) => field.path === "/content/venueSchedule/venueCity");
+  assert.deepEqual(importantFieldPaths(location), ["/content/venueSchedule/venueCity", "/content/venueSchedule/venueState"]);
   const venueType = IMPORTANT_FIELD_QUESTIONS.find((field) => field.path === "/content/venueSchedule/venueType");
   assert.equal(venueType.answerType, "choice");
   assert.ok(venueType.options.includes("Convention Center"));
@@ -274,7 +275,7 @@ test("city answers derive state and time zone without guessing ambiguous names",
 });
 
 test("venue follow-up questions activate only for a selected venue", () => {
-  assert.equal(MAX_ADAPTIVE_VENUE_QUESTIONS, 19);
+  assert.equal(MAX_ADAPTIVE_VENUE_QUESTIONS, 18);
   assert.equal(isSelectedVenueName("Hyatt Regency Chicago"), true);
   for (const deferred of ["", "Not selected", "TBD", "undecided", "unknown", "N/A"])
     assert.equal(isSelectedVenueName(deferred), false, deferred);
@@ -351,7 +352,8 @@ test("every whitelisted question declares an answer control, and only choices ca
   assert.equal(byPath["/content/venue/powerDropsRequired"], "choice");
   assert.equal(byPath["/content/hybridVirtual/streamingPlatform"], "choice");
   assert.equal(byPath["/content/venueSchedule/numberOfEventRooms"], "number");
-  assert.equal(byPath["/content/venueSchedule/venueCity"], "text");
+  assert.equal(byPath["/content/venueSchedule/venueCity"], "us_location");
+  assert.equal(byPath["/content/venueSchedule/venueState"], "us_location");
   assert.equal(byPath["/content/venueSchedule/loadInDate"], "date_time");
   assert.equal(byPath["/content/venueSchedule/loadInTime"], "date_time");
   const loadInQuestions = IMPORTANT_FIELD_QUESTIONS.filter((field) =>
@@ -626,7 +628,7 @@ test("key questions are generated from empty high-impact fields, with no run req
   assert.ok(source.includes("WHERE NOT EXISTS"), "field-gap sync must not duplicate an open extraction question");
   const repository = fs.readFileSync(path.join(root, "src/modules/conversations/postgresConversationRepository.ts"), "utf8");
   const reconciliation = fs.readFileSync(path.join(root, "src/modules/conversations/questionReconciliation.ts"), "utf8");
-  assert.ok(reconciliation.includes('field.answerType === "date_time"'), "specific load-in issues must also become one composite question");
+  assert.ok(reconciliation.includes("isCompositeAnswerType(field.answerType)"), "specific load-in and location issues must also become one composite question");
   assert.equal((repository.match(/syncFieldGapQuestions\(/g) || []).length, 2, "wired into both read and snapshot");
   const migration = fs.readFileSync(path.join(root, "migrations/postgres/025_field_gap_questions.up.sql"), "utf8");
   assert.ok(migration.includes("ALTER COLUMN context_run_id DROP NOT NULL"));
