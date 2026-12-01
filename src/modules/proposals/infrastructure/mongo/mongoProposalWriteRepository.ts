@@ -57,6 +57,18 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
     return proposal ? { isCopy: proposal.isCopy === true } : null;
   },
 
+  async findOwnedScheduleById({ proposalId, ownerUserId }) {
+    const proposal = await Proposal.findOne(scoped(ownerUserId, "edit", { _id: proposalId }))
+      .select("budget.proposalSubmissionDueDate event.startDate venueSchedule.showStartDate")
+      .lean<{ budget?: Record<string, unknown>; event?: Record<string, unknown>; venueSchedule?: Record<string, unknown> }>();
+    if (!proposal) return null;
+    return {
+      proposalSubmissionDueDate: proposal.budget?.proposalSubmissionDueDate,
+      eventStartDate: proposal.event?.startDate,
+      showStartDate: proposal.venueSchedule?.showStartDate,
+    };
+  },
+
   async updateOwnedById({
     proposalId,
     ownerUserId,
