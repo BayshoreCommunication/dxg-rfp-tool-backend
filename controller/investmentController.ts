@@ -31,17 +31,21 @@ const handle = (res: Response, error: unknown) => {
   });
 };
 
+/** Lets the panel offer "Download estimate" only where the export is served. */
+const withExportFlag = <T extends object>(report: T | null | undefined) =>
+  report ? { ...report, exportEnabled: investmentExportEnabled() } : report;
+
 export const generateInvestmentGuidance = async (req: AuthRequest, res: Response) => {
   try {
     const ctx = context(req);
-    res.status(201).json({ data: await investmentRepository.generate({ ...ctx, proposalMongoId: proposalId(req.params.proposalId) }) });
+    res.status(201).json({ data: withExportFlag(await investmentRepository.generate({ ...ctx, proposalMongoId: proposalId(req.params.proposalId) })) });
   } catch (error) { handle(res, error); }
 };
 
 export const latestInvestmentGuidance = async (req: AuthRequest, res: Response) => {
   try {
     const ctx = context(req);
-    res.json({ data: await investmentRepository.latest({ ...ctx, proposalMongoId: proposalId(req.params.proposalId) }) });
+    res.json({ data: withExportFlag(await investmentRepository.latest({ ...ctx, proposalMongoId: proposalId(req.params.proposalId) })) });
   } catch (error) { handle(res, error); }
 };
 

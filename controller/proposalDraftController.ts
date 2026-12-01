@@ -72,6 +72,15 @@ const context = (req: AuthRequest) => {
         code,
       });
   };
+/**
+ * The draft panel offers a download only when this environment serves one.
+ * Without the flag on the read, the button rendered whenever a section was
+ * accepted and a click in production landed on a raw 503 JSON page.
+ */
+const withExportFlag = <T extends object>(draft: T) => ({
+  ...draft,
+  exportEnabled: proposalExportEnabled(),
+});
 export const createProposalDraft = async (req: AuthRequest, res: Response) => {
   try {
     const c = context(req),
@@ -101,11 +110,13 @@ export const readProposalDraft = async (req: AuthRequest, res: Response) => {
   try {
     const c = context(req);
     res.json({
-      data: await proposalDraftRepository.read({
-        ...c,
-        proposalMongoId: proposalId(req.params.proposalId),
-        runId: runId(req.params.runId),
-      }),
+      data: withExportFlag(
+        await proposalDraftRepository.read({
+          ...c,
+          proposalMongoId: proposalId(req.params.proposalId),
+          runId: runId(req.params.runId),
+        }),
+      ),
     });
   } catch (e) {
     handle(res, e);
@@ -115,10 +126,12 @@ export const latestProposalDraft = async (req: AuthRequest, res: Response) => {
   try {
     const c = context(req);
     res.json({
-      data: await proposalDraftRepository.read({
-        ...c,
-        proposalMongoId: proposalId(req.params.proposalId),
-      }),
+      data: withExportFlag(
+        await proposalDraftRepository.read({
+          ...c,
+          proposalMongoId: proposalId(req.params.proposalId),
+        }),
+      ),
     });
   } catch (e) {
     handle(res, e);
