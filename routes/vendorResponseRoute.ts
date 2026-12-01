@@ -26,14 +26,24 @@ import {
 } from "../controller/vendorResponseController";
 import { authenticate, authorizeAction, type AuthRequest } from "../middleware/auth";
 import { uploadVendorDocs } from "../middleware/upload";
-import { requirePublicGrant } from "../middleware/publicAccess";
-import { requirePlanFeature } from "../src/modules/entitlements/http/planGate";
+import { publicGrantTokenOf, requirePublicGrant } from "../middleware/publicAccess";
+import { createRequireVendorPortalOpen, requirePlanFeature } from "../src/modules/entitlements/http/planGate";
+import { loadOrganizationPlanState } from "../src/modules/entitlements/infrastructure/mongoOrganizationEntitlements";
+import { hashPublicGrant } from "../src/modules/publicAccess/application/managePublicAccess";
+import { mongoPublicAccessRepository } from "../src/modules/publicAccess/infrastructure/mongoPublicAccessRepository";
 import {
   grantAndIpIdentity,
   securityRateLimit,
 } from "../middleware/securityRateLimit";
 
 const router = Router();
+// Vendor responses are a plan feature (see the protected routes below), so a vendor link of an
+// organization without it is closed, links already sent included, and reopens on an upgrade.
+const vendorPortalOpen = createRequireVendorPortalOpen(
+  loadOrganizationPlanState,
+  async (token) => (await mongoPublicAccessRepository.organizationOf?.(hashPublicGrant(token))) ?? null,
+  publicGrantTokenOf,
+);
 const publicGrantLimit = securityRateLimit({
   name: "vendor-public",
   limit: 300,
@@ -98,36 +108,42 @@ const validateResponseId = (
 router.get(
   "/workspace",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", { allowRecipientlessVendorRead: true }),
   getVendorResponseWorkspace,
 );
 router.get(
   "/receipt/:versionId",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   getVendorResponseReceipt,
 );
 router.post(
   "/drafts",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   createVendorResponseDraft,
 );
 router.get(
   "/drafts/:draftId",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   getVendorResponseDraft,
 );
 router.patch(
   "/drafts/:draftId",
   draftSaveLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   saveVendorResponseDraft,
 );
 router.post(
   "/drafts/:draftId/finalize",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   finalizeVendorResponseDraft,
 );
@@ -137,6 +153,7 @@ router.post(
 router.post(
   "/drafts/:draftId/documents",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   receiveVendorDocuments,
   uploadVendorResponseDraftDocuments,
@@ -144,27 +161,30 @@ router.post(
 router.delete(
   "/drafts/:draftId/documents/:documentId",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   retireVendorResponseDraftDocument,
 );
 router.delete(
   "/drafts/:draftId",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   abandonVendorResponseDraft,
 );
 router.post(
   "/:submissionId/revision-drafts",
   publicGrantLimit,
+  vendorPortalOpen,
   requirePublicGrant("vendor:submit", alternateVendorContact),
   createVendorResponseRevisionDraft,
 );
 /* Protected routes — planner dashboard */
-/* Reading and exporting received responses is a plan feature (ORG-601). The vendor routes
-   above and the planner's send-side routes (questionnaire publish, rollout, recording a response
-   on a vendor's behalf) stay open on every plan: submissions are accepted and stored, and open
-   up when the organization's plan changes. Deleting by id also stays open: it returns no
-   response content, and an organization may always remove data it holds. */
+/* Vendor responses are a plan feature (ORG-601, narrowed by the 2026-12-01 decision): reading and
+   exporting received responses, and every way of asking a vendor for one (publishing the
+   questionnaire, the rollout switch, recording a response on a vendor's behalf), need it. The
+   vendor routes above are closed by vendorPortalOpen for the same organizations. Deleting stays
+   open: it returns no response content, and an organization may always remove data it holds. */
 const responsesPlan = requirePlanFeature("vendorResponses");
 /* Authentication runs before the upload middleware so an anonymous caller can
    never stream files onto disk. */
@@ -172,6 +192,7 @@ router.post(
   "/questionnaires/publish",
   authenticate,
   authorizeAction("vendor-response:write"),
+  responsesPlan,
   plannerWriteLimit,
   publishVendorQuestionnaire,
 );
@@ -179,6 +200,7 @@ router.patch(
   "/questionnaires/capability",
   authenticate,
   authorizeAction("vendor-response:write"),
+  responsesPlan,
   plannerWriteLimit,
   configureVendorResponseRollout,
 );
@@ -186,6 +208,7 @@ router.post(
   "/manual",
   authenticate,
   authorizeAction("vendor-response:write"),
+  responsesPlan,
   plannerWriteLimit,
   receiveVendorDocuments,
   recordVendorResponseOnBehalf,

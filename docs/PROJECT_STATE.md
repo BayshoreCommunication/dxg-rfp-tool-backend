@@ -1,6 +1,6 @@
 # RFPilot AI — Project State & Handoff
 
-**Last updated:** 2026-11-30 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run (the production-copy rehearsal has to be repeated with the merged fix, #84), company single sign-on is untested on production, and ORG-503 is open (#95). See "Organization accounts", "After the release" and "Before launch" below.
+**Last updated:** 2026-12-01 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run (the production-copy rehearsal has to be repeated with the merged fix, #84), company single sign-on is untested on production, and ORG-503 is open (#95). See "Organization accounts", "After the release" and "Before launch" below.
 
 This is the single document to read before picking the project up. It records
 what exists, why it is built the way it is, what is deliberately not done, and
@@ -516,6 +516,13 @@ Operational notes:
   that carries ORG-601, a staff admin sets DXG's own organization and any
   customer DXG wants unlocked to `full_access`, or they lose vendor responses
   and RFP intelligence.
+- Vendor sending is a plan feature too (2026-12-01, DECISIONS 2026-12-01, not
+  yet in `production`): a free-trial organization can no longer email vendor
+  invitations, publish the questionnaire, issue vendor links or record a
+  response for a vendor, and its vendor links (already-sent ones included)
+  answer `VENDOR_RESPONSES_CLOSED` until its plan includes vendor responses.
+  Before releasing it, make sure every organization that should keep
+  collecting responses is on `full_access`.
 - Production now requires `OTP_PEPPER`, `TWO_FACTOR_ENCRYPTION_KEY` and
   `SSO_SECRET_KEY` (see `.env.example` and `docs/SSO_SETUP.md`); the API fails
   at startup without the pepper. The AWS deploy passes the 2FA and SSO keys to

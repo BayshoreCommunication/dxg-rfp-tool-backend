@@ -10,7 +10,14 @@ const {
   planIdOf,
   planTable,
 } = require("../src/modules/entitlements/domain/plans");
-const { createGetEntitlements, createRequirePlanFeature, respondIfPlanError } = require("../src/modules/entitlements/http/planGate");
+const {
+  VENDOR_RESPONSES_CLOSED_BODY,
+  createGetEntitlements,
+  createRequirePlanFeature,
+  createRequirePlanFeatureUnless,
+  createRequireVendorPortalOpen,
+  respondIfPlanError,
+} = require("../src/modules/entitlements/http/planGate");
 
 // ORG-601: the plan table, the two entitlement decisions, the route gate, and a guard that every
 // vendor-response read and every RFP intelligence route carries the gate.
@@ -171,6 +178,8 @@ test("the entitlements endpoint reports the session organization's plan", async 
 
 const featuresOf = (route) => {
   const gates = route.stack.map((layer) => layer.handle.planFeatures).filter(Boolean);
+  const portal = route.stack.map((layer) => layer.handle.portalFeatures).filter(Boolean);
+  if (portal.length) return `portal:${portal.flat().sort().join("+")}`;
   return gates.flat().sort().join("+") || "open";
 };
 const routesOf = (modulePath) =>
@@ -198,24 +207,25 @@ test("vendor analysis needs both features", () => {
   for (const [route, features] of routes) assert.equal(features, "proposalIntelligence+vendorResponses", route);
 });
 
-test("every planner vendor-response route is classified, and reads and export are gated", () => {
+test("every vendor-response route is classified: the portal, sending, reads and export are gated", () => {
   const classified = Object.fromEntries(routesOf("../routes/vendorResponseRoute").map(([route, features]) => [route, features]));
   assert.deepEqual(classified, {
-    // The vendor's own submission flow, by grant: accepted and stored on every plan.
-    "GET /workspace": "open",
-    "GET /receipt/:versionId": "open",
-    "POST /drafts": "open",
-    "GET /drafts/:draftId": "open",
-    "PATCH /drafts/:draftId": "open",
-    "POST /drafts/:draftId/finalize": "open",
-    "POST /drafts/:draftId/documents": "open",
-    "DELETE /drafts/:draftId/documents/:documentId": "open",
-    "DELETE /drafts/:draftId": "open",
-    "POST /:submissionId/revision-drafts": "open",
-    // The planner's send side, and removing stored data by id.
-    "POST /questionnaires/publish": "open",
-    "PATCH /questionnaires/capability": "open",
-    "POST /manual": "open",
+    // The vendor's own submission flow, by grant: closed for an organization without the feature.
+    "GET /workspace": "portal:vendorResponses",
+    "GET /receipt/:versionId": "portal:vendorResponses",
+    "POST /drafts": "portal:vendorResponses",
+    "GET /drafts/:draftId": "portal:vendorResponses",
+    "PATCH /drafts/:draftId": "portal:vendorResponses",
+    "POST /drafts/:draftId/finalize": "portal:vendorResponses",
+    "POST /drafts/:draftId/documents": "portal:vendorResponses",
+    "DELETE /drafts/:draftId/documents/:documentId": "portal:vendorResponses",
+    "DELETE /drafts/:draftId": "portal:vendorResponses",
+    "POST /:submissionId/revision-drafts": "portal:vendorResponses",
+    // Every way of asking a vendor for a response.
+    "POST /questionnaires/publish": "vendorResponses",
+    "PATCH /questionnaires/capability": "vendorResponses",
+    "POST /manual": "vendorResponses",
+    // Removing stored data by id.
     "DELETE /": "open",
     "DELETE /:id": "open",
     // Reads and export.
@@ -228,6 +238,80 @@ test("every planner vendor-response route is classified, and reads and export ar
   });
 });
 
+// 2026-12-01: a free-trial organization cannot ask a vendor for a response by any route.
+test("vendor invitation emails and vendor links need the feature; question emails and view links do not", () => {
+  const email = Object.fromEntries(routesOf("../routes/emailRoute").map(([route, features]) => [route, features]));
+  assert.equal(email["POST /send"], "vendorResponses");
+  const links = Object.fromEntries(routesOf("../routes/publicAccessRoute").map(([route, features]) => [route, features]));
+  assert.deepEqual(links, { "POST /": "vendorResponses", "DELETE /:id": "open" });
+});
+
+test("a conditional gate checks the plan only for requests that use the feature", async () => {
+  const asked = [];
+  const gate = createRequirePlanFeatureUnless(async (id) => { asked.push(id); return free(); })(
+    (req) => req.body?.kind === "question",
+    "vendorResponses",
+  );
+  assert.deepEqual(gate.planFeatures, ["vendorResponses"]);
+  const question = await run(gate, { user: { organizationId: "free" }, body: { kind: "question" } });
+  assert.equal(question.nexted, true);
+  assert.deepEqual(asked, []);
+  const invitation = await run(gate, { user: { organizationId: "free" }, body: {} });
+  assert.equal(invitation.nexted, false);
+  assert.equal(invitation.res.statusCode, 403);
+  assert.equal(invitation.res.body.code, "PLAN_FEATURE_LOCKED");
+  assert.equal(invitation.res.body.feature, "vendorResponses");
+});
+
+test("the vendor portal is closed for a link of an organization without vendor responses, and reopens on upgrade", async () => {
+  const organizations = { org: free() };
+  const tokens = { "free-link": "org" };
+  const looked = [];
+  const gate = createRequireVendorPortalOpen(
+    async (id) => organizations[id] ?? null,
+    async (token) => { looked.push(token); return tokens[token] ?? null; },
+    (req) => req.query.accessGrant ?? "",
+  );
+  assert.deepEqual(gate.portalFeatures, ["vendorResponses"]);
+
+  const closed = await run(gate, { query: { accessGrant: "free-link" } });
+  assert.equal(closed.nexted, false);
+  assert.equal(closed.res.statusCode, 403);
+  assert.deepEqual(closed.res.body, VENDOR_RESPONSES_CLOSED_BODY);
+  // The vendor is not told about plans.
+  assert.doesNotMatch(JSON.stringify(closed.res.body), /plan|upgrade/i);
+
+  organizations.org = full();
+  assert.equal((await run(gate, { query: { accessGrant: "free-link" } })).nexted, true);
+
+  // An unknown link, no link, or an inactive organization is left to the grant check.
+  assert.equal((await run(gate, { query: { accessGrant: "unknown" } })).nexted, true);
+  assert.equal((await run(gate, { query: {} })).nexted, true);
+  delete organizations.org;
+  assert.equal((await run(gate, { query: { accessGrant: "free-link" } })).nexted, true);
+
+  // A signed-in planner previewing the page is judged by the session's organization, not a link.
+  organizations.mine = free();
+  looked.length = 0;
+  const preview = await run(gate, { user: { organizationId: "mine" }, query: { accessGrant: "free-link" } });
+  assert.equal(preview.res.statusCode, 403);
+  assert.deepEqual(looked, []);
+});
+
+test("the vendor portal gate runs before the grant check, so a closed link spends no use", () => {
+  let checked = 0;
+  for (const [route, features, definition] of routesOf("../routes/vendorResponseRoute")) {
+    if (!features.startsWith("portal:")) continue;
+    const handlers = definition.stack.map((layer) => layer.handle);
+    const portalAt = handlers.findIndex((handle) => handle.portalFeatures);
+    const grantAt = handlers.findIndex((handle) => String(handle).includes("validateAndConsume"));
+    assert.ok(grantAt >= 0, `${route}: no grant check found`);
+    assert.ok(portalAt >= 0 && portalAt < grantAt, `${route}: the portal gate must run before the grant check`);
+    checked++;
+  }
+  assert.equal(checked, 10);
+});
+
 // ORG-407: the audit log is part of every plan, the free trial included.
 test("every audit log route is classified as open on every plan", () => {
   assert.deepEqual(Object.fromEntries(routesOf("../routes/auditLogRoute").map(([route, features]) => [route, features])), {
@@ -238,9 +322,9 @@ test("every audit log route is classified as open on every plan", () => {
 });
 
 test("the gate runs after authentication and authorization on every gated route", () => {
-  for (const name of [...INTELLIGENCE_ROUTERS, "vendorAnalysis", "vendorResponse"]) {
+  for (const name of [...INTELLIGENCE_ROUTERS, "vendorAnalysis", "vendorResponse", "email", "publicAccess"]) {
     for (const [route, features, definition] of routesOf(`../routes/${name}Route`)) {
-      if (features === "open") continue;
+      if (features === "open" || features.startsWith("portal:")) continue;
       const handlers = definition.stack.map((layer) => layer.handle);
       const gateAt = handlers.findIndex((handle) => handle.planFeatures);
       const authAt = handlers.findIndex((handle) => handle === require("../middleware/auth").authenticate);

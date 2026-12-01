@@ -70,6 +70,59 @@ export const createRequirePlanFeature = (load: LoadPlanState) =>
 
 export const requirePlanFeature = createRequirePlanFeature(loadOrganizationPlanState);
 
+/* The route gate for a route where only some requests use the feature: `skip` answers true for a
+   request that does not (a question email to the client, as against a vendor invitation). */
+export const createRequirePlanFeatureUnless = (load: LoadPlanState) =>
+  (skip: (req: Request) => boolean, ...features: PlanFeature[]) => {
+    const inner = createRequirePlanFeature(load)(...features);
+    const gate = (req: Request, res: Response, next: NextFunction) =>
+      skip(req) ? next() : inner(req, res, next);
+    return Object.assign(gate, { planFeatures: features });
+  };
+
+export const requirePlanFeatureUnless = createRequirePlanFeatureUnless(loadOrganizationPlanState);
+
+// What a vendor sees on a link whose organization's plan has no vendor responses. It names no
+// plan: the vendor is not the customer, and the planner sees the plan message instead.
+export const VENDOR_RESPONSES_CLOSED_BODY = {
+  success: false,
+  code: "VENDOR_RESPONSES_CLOSED",
+  status: 403,
+  title: "This proposal isn't accepting vendor responses right now.",
+  message: "This proposal isn't accepting vendor responses right now.",
+} as const;
+
+/* Gate for the vendor portal (the vendor's workspace, drafts, uploads, submit, receipts and
+   revisions). It runs BEFORE the grant check so a closed link spends no use. The organization is
+   the link's own, read from the hashed token without using it, or the session's for a signed-in
+   planner previewing the page. An unknown link passes through, so the grant check answers it
+   exactly as before. The plan is read on every request, so the portal reopens the moment the
+   organization moves to a plan with vendor responses. */
+export const createRequireVendorPortalOpen = (
+  load: LoadPlanState,
+  organizationOfToken: (token: string) => Promise<string | null>,
+  tokenOf: (req: Request) => string,
+) => {
+  const gate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const sessionOrganization = (req as AuthenticatedRequest).user?.organizationId;
+      const token = sessionOrganization ? "" : tokenOf(req);
+      const organizationId = sessionOrganization || (token ? await organizationOfToken(token) : null);
+      if (!organizationId) return next();
+      const organization = await load(organizationId);
+      // An inactive organization is the grant check's and the block gate's to answer.
+      if (organization && !hasFeature(organization, "vendorResponses")) {
+        res.status(403).json(VENDOR_RESPONSES_CLOSED_BODY);
+        return;
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  return Object.assign(gate, { portalFeatures: ["vendorResponses"] as PlanFeature[] });
+};
+
 /* GET /api/organization/entitlements: the caller's organization's plan, RFP usage against the
    limit, and which features are unlocked. Any member may read it; the dashboard uses it for the
    counter and the locked states (ORG-602). */

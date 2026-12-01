@@ -13,6 +13,12 @@ export interface PublicGrantRequest extends Request {
   publicGrant?: ConsumedPublicGrantRecord;
 }
 
+/** The access-grant token a public request carries (query, body or header), or "". */
+export const publicGrantTokenOf = (req: Request): string =>
+  typeof req.query.accessGrant === "string" ? req.query.accessGrant
+    : typeof req.body?.accessGrant === "string" ? req.body.accessGrant
+    : typeof req.headers["x-rfpilot-access-grant"] === "string" ? req.headers["x-rfpilot-access-grant"] : "";
+
 export const requirePublicGrant = (
   purpose: PublicGrantPurpose | readonly PublicGrantPurpose[],
   options: PublicGrantRequirementOptions = {},
@@ -21,9 +27,7 @@ export const requirePublicGrant = (
   // Fail closed: enforcement is the default. Disabling requires an explicit
   // opt-out, and never in production.
   if (process.env.PUBLIC_GRANTS_ENFORCED === "false" && process.env.NODE_ENV !== "production") return next();
-  const token = typeof req.query.accessGrant === "string" ? req.query.accessGrant
-    : typeof req.body?.accessGrant === "string" ? req.body.accessGrant
-    : typeof req.headers["x-rfpilot-access-grant"] === "string" ? req.headers["x-rfpilot-access-grant"] : "";
+  const token = publicGrantTokenOf(req);
   const resourceId = req.params.id || req.body?.proposalId || req.query.proposalId;
   if (!token || typeof resourceId !== "string") {
     res.status(401).json({ success: false, message: "A valid access grant is required" }); return;
