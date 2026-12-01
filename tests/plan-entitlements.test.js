@@ -263,14 +263,14 @@ test("a conditional gate checks the plan only for requests that use the feature"
   assert.equal(invitation.res.body.feature, "vendorResponses");
 });
 
-test("the vendor portal is closed for a link of an organization without vendor responses, and reopens on upgrade", async () => {
+test("the vendor portal is closed for a live vendor link of an organization without vendor responses, and reopens on upgrade", async () => {
   const organizations = { org: free() };
-  const tokens = { "free-link": "org" };
+  // Only live vendor:submit links resolve; a view link, revoked, expired or used-up link is null.
+  const liveVendorLinks = { "free-link": "org" };
   const looked = [];
   const gate = createRequireVendorPortalOpen(
     async (id) => organizations[id] ?? null,
-    async (token) => { looked.push(token); return tokens[token] ?? null; },
-    (req) => req.query.accessGrant ?? "",
+    async (req) => { looked.push(req.query.accessGrant); return liveVendorLinks[req.query.accessGrant] ?? null; },
   );
   assert.deepEqual(gate.portalFeatures, ["vendorResponses"]);
 
@@ -284,18 +284,27 @@ test("the vendor portal is closed for a link of an organization without vendor r
   organizations.org = full();
   assert.equal((await run(gate, { query: { accessGrant: "free-link" } })).nexted, true);
 
-  // An unknown link, no link, or an inactive organization is left to the grant check.
-  assert.equal((await run(gate, { query: { accessGrant: "unknown" } })).nexted, true);
+  // A dead or view-only link, no link, or an inactive organization is left to the grant check,
+  // which answers it the same way whatever the plan.
+  organizations.org = free();
+  assert.equal((await run(gate, { query: { accessGrant: "revoked-or-view-link" } })).nexted, true);
   assert.equal((await run(gate, { query: {} })).nexted, true);
   delete organizations.org;
   assert.equal((await run(gate, { query: { accessGrant: "free-link" } })).nexted, true);
 
-  // A signed-in planner previewing the page is judged by the session's organization, not a link.
-  organizations.mine = free();
+  // A signed-in member passes through without any link lookup (the grant check skips them too).
   looked.length = 0;
-  const preview = await run(gate, { user: { organizationId: "mine" }, query: { accessGrant: "free-link" } });
-  assert.equal(preview.res.statusCode, 403);
+  const member = await run(gate, { user: { organizationId: "org" }, query: { accessGrant: "free-link" } });
+  assert.equal(member.nexted, true);
   assert.deepEqual(looked, []);
+});
+
+test("the proposal read a vendor link opens carries the portal gate before its grant check", () => {
+  const route = routesOf("../routes/proposalsRoute").find(([name]) => name === "GET /:id");
+  const handlers = route[2].stack.map((layer) => layer.handle);
+  const portalAt = handlers.findIndex((handle) => handle.portalFeatures);
+  const grantAt = handlers.findIndex((handle) => String(handle).includes("validateAndConsume"));
+  assert.ok(portalAt >= 0 && portalAt < grantAt);
 });
 
 test("the vendor portal gate runs before the grant check, so a closed link spends no use", () => {

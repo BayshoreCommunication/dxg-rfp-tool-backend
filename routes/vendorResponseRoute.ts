@@ -26,24 +26,14 @@ import {
 } from "../controller/vendorResponseController";
 import { authenticate, authorizeAction, type AuthRequest } from "../middleware/auth";
 import { uploadVendorDocs } from "../middleware/upload";
-import { publicGrantTokenOf, requirePublicGrant } from "../middleware/publicAccess";
-import { createRequireVendorPortalOpen, requirePlanFeature } from "../src/modules/entitlements/http/planGate";
-import { loadOrganizationPlanState } from "../src/modules/entitlements/infrastructure/mongoOrganizationEntitlements";
-import { hashPublicGrant } from "../src/modules/publicAccess/application/managePublicAccess";
-import { mongoPublicAccessRepository } from "../src/modules/publicAccess/infrastructure/mongoPublicAccessRepository";
+import { requirePublicGrant, vendorPortalOpen } from "../middleware/publicAccess";
+import { requirePlanFeature } from "../src/modules/entitlements/http/planGate";
 import {
   grantAndIpIdentity,
   securityRateLimit,
 } from "../middleware/securityRateLimit";
 
 const router = Router();
-// Vendor responses are a plan feature (see the protected routes below), so a vendor link of an
-// organization without it is closed, links already sent included, and reopens on an upgrade.
-const vendorPortalOpen = createRequireVendorPortalOpen(
-  loadOrganizationPlanState,
-  async (token) => (await mongoPublicAccessRepository.organizationOf?.(hashPublicGrant(token))) ?? null,
-  publicGrantTokenOf,
-);
 const publicGrantLimit = securityRateLimit({
   name: "vendor-public",
   limit: 300,

@@ -93,21 +93,22 @@ export const VENDOR_RESPONSES_CLOSED_BODY = {
 } as const;
 
 /* Gate for the vendor portal (the vendor's workspace, drafts, uploads, submit, receipts and
-   revisions). It runs BEFORE the grant check so a closed link spends no use. The organization is
-   the link's own, read from the hashed token without using it, or the session's for a signed-in
-   planner previewing the page. An unknown link passes through, so the grant check answers it
-   exactly as before. The plan is read on every request, so the portal reopens the moment the
-   organization moves to a plan with vendor responses. */
+   revisions, and the proposal read a vendor link opens). It runs BEFORE the grant check so a
+   closed link spends no use. `liveVendorLinkOrganization` answers the organization of a live
+   vendor:submit link only, read without using it; every other token (view link, revoked, expired,
+   used up, unknown) gets null and passes through, so the grant check answers it exactly as before
+   and a dead link reveals nothing about the plan. A signed-in caller passes through too: the grant
+   check doesn't apply to them, and their own routes carry the planner gates. The plan is read on
+   every request, so the portal reopens the moment the organization's plan includes vendor
+   responses. */
 export const createRequireVendorPortalOpen = (
   load: LoadPlanState,
-  organizationOfToken: (token: string) => Promise<string | null>,
-  tokenOf: (req: Request) => string,
+  liveVendorLinkOrganization: (req: Request) => Promise<string | null>,
 ) => {
   const gate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const sessionOrganization = (req as AuthenticatedRequest).user?.organizationId;
-      const token = sessionOrganization ? "" : tokenOf(req);
-      const organizationId = sessionOrganization || (token ? await organizationOfToken(token) : null);
+      if ((req as AuthenticatedRequest).user) return next();
+      const organizationId = await liveVendorLinkOrganization(req);
       if (!organizationId) return next();
       const organization = await load(organizationId);
       // An inactive organization is the grant check's and the block gate's to answer.
