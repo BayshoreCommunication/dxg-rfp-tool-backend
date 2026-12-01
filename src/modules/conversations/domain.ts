@@ -1,6 +1,7 @@
 import { aiRuntimeAuthorized } from "../../../config/aiEnvironment";
 import { activeCandidatePaths, candidateFieldMetadata, normalizeCandidate } from "../candidateApplication/canonicalMapping";
 import { isRetiredLegacyProposalWorkflowPath } from "../proposals/domain/workflowSections";
+import { canonicalPlaceName, isUsStateCode, STATE_CODE_BY_NAME, statesForCity, usStateName } from "../locations/usPlaces";
 
 export class ConversationError extends Error {
   constructor(public readonly code: string, message: string, public readonly status = 422) { super(message); }
@@ -78,13 +79,51 @@ export const parseMessageInput = (value: Record<string, unknown>): MessageInput 
 };
 
 export type DateTimeQuestionAnswer = { date: string; time: string };
-export type QuestionAnswer = string | DateTimeQuestionAnswer;
+export type UsLocationQuestionAnswer = { city: string; state: string };
+export type QuestionAnswer = string | DateTimeQuestionAnswer | UsLocationQuestionAnswer;
+
+export const isUsLocationQuestionAnswer = (value: QuestionAnswer): value is UsLocationQuestionAnswer =>
+  typeof value !== "string" && "city" in value;
 
 export const isDateTimeQuestionAnswer = (value: QuestionAnswer): value is DateTimeQuestionAnswer =>
-  typeof value !== "string";
+  typeof value !== "string" && "date" in value;
 
 export const questionAnswerText = (answer: QuestionAnswer): string =>
-  isDateTimeQuestionAnswer(answer) ? `${answer.date} at ${answer.time}` : answer;
+  isUsLocationQuestionAnswer(answer)
+    ? `${answer.city}, ${answer.state}`
+    : isDateTimeQuestionAnswer(answer) ? `${answer.date} at ${answer.time}` : answer;
+
+export const MAX_LOCATION_CITY_LENGTH = 150;
+
+/**
+ * Validates a us_location answer against the U.S. places data and returns it
+ * with the data's spelling of the city. A city that is a known place, but not
+ * in the chosen state, is refused with the states that do have it; a city the
+ * data does not know is accepted with any of the 50 states or DC.
+ */
+export const validateUsLocationAnswer = (answer: UsLocationQuestionAnswer): UsLocationQuestionAnswer => {
+  const city = answer.city.trim().replace(/\s+/g, " ");
+  const state = answer.state.trim().toUpperCase();
+  if (!city) throw new ConversationError("INVALID_QUESTION_ANSWER", "Enter the city where the event will be held.", 422);
+  if (city.length > MAX_LOCATION_CITY_LENGTH)
+    throw new ConversationError("INVALID_QUESTION_ANSWER", `The city name must be ${MAX_LOCATION_CITY_LENGTH} characters or fewer.`, 422);
+  if (!state) throw new ConversationError("INVALID_QUESTION_ANSWER", "Choose the state where the event will be held.", 422);
+  if (!isUsStateCode(state))
+    throw new ConversationError("INVALID_QUESTION_ANSWER", "Choose one of the 50 U.S. states or the District of Columbia.", 422);
+  const canonical = canonicalPlaceName(city, state);
+  if (canonical) return { city: canonical, state };
+  const states = statesForCity(city);
+  if (states.length) {
+    const knownName = canonicalPlaceName(city, states[0]) ?? city;
+    const names = states.map((code) => usStateName(code) ?? code);
+    throw new ConversationError(
+      "INVALID_QUESTION_ANSWER",
+      `${knownName} isn't in ${usStateName(state)}. Pick one of: ${names.join(", ")}.`,
+      422,
+    );
+  }
+  return { city, state };
+};
 
 export const parseQuestionUpdate = (value: Record<string, unknown>) => {
   const status = String(value.status || "");
@@ -95,6 +134,15 @@ export const parseQuestionUpdate = (value: Record<string, unknown>) => {
   let answer: QuestionAnswer;
   if (typeof value.answer === "string") {
     answer = value.answer.trim();
+  } else if (
+    value.answer && typeof value.answer === "object" && !Array.isArray(value.answer) &&
+    ("city" in value.answer || "state" in value.answer)
+  ) {
+    const raw = value.answer as Record<string, unknown>;
+    answer = {
+      city: typeof raw.city === "string" ? raw.city.trim() : "",
+      state: typeof raw.state === "string" ? raw.state.trim() : "",
+    };
   } else if (value.answer && typeof value.answer === "object" && !Array.isArray(value.answer)) {
     const raw = value.answer as Record<string, unknown>;
     answer = {
@@ -108,6 +156,10 @@ export const parseQuestionUpdate = (value: Record<string, unknown>) => {
     throw new ConversationError("INVALID_QUESTION_ANSWER", "Answer exceeds 4000 characters.", 422);
   if ((typeof answer === "string" && !answer) || (isDateTimeQuestionAnswer(answer) && (!answer.date || !answer.time)))
     throw new ConversationError("INVALID_QUESTION_ANSWER", "An answer is required to mark a question answered.", 422);
+  if (isUsLocationQuestionAnswer(answer) && !answer.city)
+    throw new ConversationError("INVALID_QUESTION_ANSWER", "Enter the city where the event will be held.", 422);
+  if (isUsLocationQuestionAnswer(answer) && !answer.state)
+    throw new ConversationError("INVALID_QUESTION_ANSWER", "Choose the state where the event will be held.", 422);
   return { status: "answered" as const, answer, useOnlyIfEmpty };
 };
 
@@ -119,8 +171,12 @@ export type ImportantFieldImpact = "schedule" | "cost" | "production" | "scope";
 // The control the dashboard renders for a question. `options` are submitted
 // verbatim, so every option string MUST be accepted by
 // canonicalMapping.normalizeCandidate for that path (covered by tests).
-export type ImportantFieldAnswerType = "date" | "time" | "date_time" | "choice" | "number" | "text";
-export const ANSWER_TYPES: readonly ImportantFieldAnswerType[] = Object.freeze(["date", "time", "date_time", "choice", "number", "text"]);
+export type ImportantFieldAnswerType = "date" | "time" | "date_time" | "us_location" | "choice" | "number" | "text";
+export const ANSWER_TYPES: readonly ImportantFieldAnswerType[] = Object.freeze(["date", "time", "date_time", "us_location", "choice", "number", "text"]);
+// Answer types whose one answer writes several proposal fields together.
+export const COMPOSITE_ANSWER_TYPES: readonly ImportantFieldAnswerType[] = Object.freeze(["date_time", "us_location"]);
+export const isCompositeAnswerType = (answerType: ImportantFieldAnswerType): boolean =>
+  COMPOSITE_ANSWER_TYPES.includes(answerType);
 export type ImportantFieldQuestion = {
   path: string;
   additionalPaths?: readonly string[];
@@ -184,13 +240,20 @@ export const ALL_IMPORTANT_FIELD_QUESTIONS: readonly ImportantFieldQuestion[] = 
   { path: "/content/event/eventFormat", prompt: "Is the event in-person, hybrid, or virtual?", impact: "scope", answerType: "choice", options: Object.freeze(["In-Person", "Hybrid", "Virtual"]) },
   { path: "/content/event/eventType/eventType", prompt: "What type of event are you planning?", impact: "scope", answerType: "choice", options: EVENT_TYPES },
   { path: "/content/venueSchedule/venueName", prompt: "Which venue will host the event? Enter the venue name, or use Skip if it is still undecided.", impact: "cost", answerType: "text" },
-  { path: "/content/venueSchedule/venueCity", prompt: "Which city will host the event? Add the state for ambiguous city names (for example, Portland, OR).", impact: "cost", answerType: "text" },
+  // City and state are one question: the dashboard suggests U.S. cities and
+  // narrows the state choice to the states that have that city
+  // (GET /api/v1/locations/us-cities). It is satisfied only when both fields
+  // are filled, so a city extracted from a brief still gets its state asked.
+  {
+    path: "/content/venueSchedule/venueCity",
+    additionalPaths: Object.freeze(["/content/venueSchedule/venueState"]),
+    prompt: "Where will the event be held? Choose the city and state.",
+    impact: "cost",
+    answerType: "us_location",
+  },
   // Attendance drives room sizing, crew and nearly every line a vendor quotes,
-  // so it belongs in the opening set. It used to sit below venue state — which
-  // the city answer fills in automatically — and fell outside the cap, leaving
-  // the readiness check and the investment estimate to guess at head count.
+  // so it belongs in the opening set and fills its last slot.
   { path: "/content/event/attendees", prompt: "How many in-person attendees are expected?", impact: "cost", answerType: "number" },
-  { path: "/content/venueSchedule/venueState", prompt: "Which state or region will host the event?", impact: "cost", answerType: "text" },
   { path: "/content/venueSchedule/venueType", prompt: "What type of venue will host the event?", impact: "cost", answerType: "choice", options: VENUE_TYPES },
   { path: "/content/venueSchedule/numberOfEventRooms", prompt: "How many event rooms are required?", impact: "cost", answerType: "number" },
   // Asked only after a real venue is selected.
@@ -245,7 +308,7 @@ export const isCatchAllIssue = (code: string, paths: string[]): boolean =>
 // facts. Remaining fields become prioritized improvements after the draft
 // instead of an apparently endless intake interview.
 export const MAX_OPEN_FIELD_QUESTIONS = 8;
-export const MAX_ADAPTIVE_VENUE_QUESTIONS = 19;
+export const MAX_ADAPTIVE_VENUE_QUESTIONS = 18;
 export const ADAPTIVE_VENUE_FIELD_PATHS = Object.freeze(
   IMPORTANT_FIELD_QUESTIONS
     .slice(MAX_OPEN_FIELD_QUESTIONS, MAX_ADAPTIVE_VENUE_QUESTIONS)
@@ -342,6 +405,17 @@ export const suggestedAnswerFor = (paths: string[], rawValue: unknown): string |
   return candidate;
 };
 
+// The review/suggested answer string for a us_location question: "City, ST"
+// when both are known, "City" when only the city is, null otherwise.
+export const usLocationAnswerText = (city: unknown, state: unknown): string | null => {
+  const cleanCity = typeof city === "string" ? city.trim().replace(/\s+/g, " ") : "";
+  if (!cleanCity || cleanCity.length > MAX_LOCATION_CITY_LENGTH) return null;
+  const rawState = typeof state === "string" ? state.trim() : "";
+  const cleanState = STATE_CODE_BY_NAME[rawState.toLowerCase()] ?? rawState.toUpperCase();
+  if (isUsStateCode(cleanState)) return `${canonicalPlaceName(cleanCity, cleanState) ?? cleanCity}, ${cleanState}`;
+  return cleanCity;
+};
+
 // The canonical path an answer should be written to — only when the question
 // targets exactly one applicable field, so free-form answers stay chat-only.
 //
@@ -363,7 +437,7 @@ export const answerTargetPaths = (paths: string[]): string[] => {
   const single = answerTargetPath(paths);
   if (single) return [single];
   const field = importantFieldQuestionByPaths(paths);
-  return field?.answerType === "date_time" && paths.every((path) => activeCandidatePaths.includes(path))
+  return field && isCompositeAnswerType(field.answerType) && paths.every((path) => activeCandidatePaths.includes(path))
     ? [...paths]
     : [];
 };
@@ -398,6 +472,9 @@ export const questionPrompt = (code: string, paths: string[]): string => {
   const field = importantFieldQuestionByPaths(paths);
   if (field) return field.prompt;
   const extraPrompts: Record<string, string> = {
+    // Open rows stored before city and state became one question keep their wording.
+    "/content/venueSchedule/venueCity": "Which city will host the event? Add the state for ambiguous city names (for example, Portland, OR).",
+    "/content/venueSchedule/venueState": "Which state or region will host the event?",
     "/content/venueSchedule/rehearsalDate": "When is the rehearsal? You can skip this if it is not decided yet.",
     "/content/hybridVirtual/virtualAttendeeEstimate": "How many people are expected to attend online?",
     "/content/hybridVirtual/remoteSpeakers/howManyRemoteSpeakers": "How many speakers will present remotely?",

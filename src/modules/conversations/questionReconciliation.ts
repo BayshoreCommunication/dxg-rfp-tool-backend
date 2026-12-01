@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { activeCandidatePaths } from "../candidateApplication/canonicalMapping";
 import { isRetiredProposalWorkflowPath } from "../proposals/domain/workflowSections";
 import {
-  fieldQuestionCode, IMPORTANT_FIELD_QUESTIONS, importantFieldPaths,
+  fieldQuestionCode, IMPORTANT_FIELD_QUESTIONS, importantFieldPaths, isCompositeAnswerType,
   isCatchAllIssue, MAX_OPEN_FIELD_QUESTIONS, questionPrompt,
 } from "./domain";
 
@@ -28,7 +28,7 @@ export function planExtractionQuestions(issues: Issue[]): PlannedQuestion[] {
       : paths;
     for (const path of fields) {
       if (!activeCandidatePaths.includes(path)) continue;
-      const composite = IMPORTANT_FIELD_QUESTIONS.find(field => field.answerType === "date_time" && importantFieldPaths(field).includes(path));
+      const composite = IMPORTANT_FIELD_QUESTIONS.find(field => isCompositeAnswerType(field.answerType) && importantFieldPaths(field).includes(path));
       const targets = composite ? importantFieldPaths(composite) : [path];
       const code = fieldQuestionCode(targets[0]);
       if (questions.has(code) || ordinaryCount >= MAX_OPEN_FIELD_QUESTIONS) continue;

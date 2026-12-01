@@ -12,9 +12,10 @@ test('multiple venue diagnostics become one actionable question per field', () =
     { code: 'INVALID_CANDIDATE_VALUE', severity: 'question', paths: [venue] },
     { code: 'MISSING_FIELDS', severity: 'question', paths: [venue, city] },
   ]);
-  assert.deepEqual(planned.map(q => q.paths), [[venue], [city]]);
+  // City and state are one composite question, like load-in date and time.
+  assert.deepEqual(planned.map(q => q.paths), [[venue], [city, '/content/venueSchedule/venueState']]);
   assert.match(planned[0].prompt, /Which venue will host/);
-  assert.match(planned[1].prompt, /Which city will host/);
+  assert.equal(planned[1].prompt, 'Where will the event be held? Choose the city and state.');
 });
 
 test('load-in gaps are composite but load-in conflicts remain decisions', () => {
