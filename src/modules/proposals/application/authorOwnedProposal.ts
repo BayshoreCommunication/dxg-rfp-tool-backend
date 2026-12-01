@@ -7,6 +7,7 @@ import { withLiveSettings } from "./proposalPresentation";
 import { activeProposalWorkflowContent } from "../domain/workflowSections";
 import { templateContentOf } from "../domain/templateSnapshot";
 import { assertNoOrganizationChange, clientProposalFields } from "../domain/proposalFieldOwnership";
+import { eventStartForDueDate, proposalDueDateProblem } from "../domain/proposalSchedule";
 
 type AuthorDependencies = {
   proposals: ProposalWriteRepository;
@@ -24,6 +25,42 @@ export class ProposalTeamNotAssignableError extends Error {
     this.name = "ProposalTeamNotAssignableError";
   }
 }
+
+export class ProposalScheduleInvalidError extends Error {
+  readonly status = 400;
+  readonly code = "INVALID_PROPOSAL_SCHEDULE";
+  constructor(message: string) {
+    super(message);
+    this.name = "ProposalScheduleInvalidError";
+  }
+}
+
+const section = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+// The proposal due date must be on or before the event start and not in the
+// past, the same rule as the guided question. It runs only when a save CHANGES
+// the due date: a full-form save echoes the stored date, and a proposal whose
+// due date has since passed must stay editable.
+const assertProposalDueDate = async (
+  dependencies: AuthorDependencies,
+  input: { proposalId: string; ownerUserId: string },
+  updates: Record<string, unknown>,
+  now: Date = new Date(),
+) => {
+  const due = section(updates.budget)?.proposalSubmissionDueDate;
+  if (typeof due !== "string" || !due.trim() || !dependencies.proposals.findOwnedScheduleById) return;
+  const stored = await dependencies.proposals.findOwnedScheduleById({
+    proposalId: input.proposalId,
+    ownerUserId: input.ownerUserId,
+  });
+  if (!stored || stored.proposalSubmissionDueDate === due) return;
+  // A section in the payload replaces the stored one, so read the start from it.
+  const eventStart = "event" in updates ? section(updates.event)?.startDate : stored.eventStartDate;
+  const showStart = "venueSchedule" in updates ? section(updates.venueSchedule)?.showStartDate : stored.showStartDate;
+  const problem = proposalDueDateProblem(due.trim(), eventStartForDueDate(eventStart, showStart), now);
+  if (problem) throw new ProposalScheduleInvalidError(problem);
+};
 
 // A new proposal (created or copied) lands on its creator's team when they're on exactly one;
 // a client can't pick the team at creation.
@@ -118,6 +155,7 @@ export const createUpdateOwnedProposal = (dependencies: AuthorDependencies) =>
     );
     delete updates.isCopy;
     await resolveTeamChange(dependencies, input.proposalId, updates);
+    await assertProposalDueDate(dependencies, input, updates);
     if (updates.status === "unsubmitted") {
       updates.isDraft = true;
       updates.isActive = false;

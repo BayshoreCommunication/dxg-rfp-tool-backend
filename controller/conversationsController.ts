@@ -5,13 +5,21 @@ import {
   answerTargetPaths,
   conversationsEnabled,
   isDateTimeQuestionAnswer,
+  isUsLocationQuestionAnswer,
   parseMessageInput,
   parseQuestionUpdate,
   questionAnswerText,
+  questionAnswerType,
+  validateUsLocationAnswer,
+  type QuestionAnswer,
   ConversationError,
 } from "../src/modules/conversations/domain";
 import { conversationRepository } from "../src/modules/conversations/postgresConversationRepository";
-import { applyAnswersToProposalFields, type AppliedAnswerField } from "../src/modules/conversations/answerFieldWriter";
+import {
+  applyAnswersToProposalFields,
+  validateProposalDueDateAnswer,
+  type AppliedAnswerField,
+} from "../src/modules/conversations/answerFieldWriter";
 import { contextEnabled, sourceContextInput } from "../src/modules/proposalContext/domain";
 import { proposalContextRepository } from "../src/modules/proposalContext/postgresProposalContextRepository";
 import { proposalDraftEnabled, parseDraftInput } from "../src/modules/proposalDraft/domain";
@@ -185,6 +193,39 @@ export const postConversationSegment = async (req: AuthRequest, res: Response) =
   } catch (error) { handle(res, error); }
 };
 
+const PROPOSAL_DUE_DATE_PATH = "/content/budget/proposalSubmissionDueDate";
+
+// Maps an answer onto the proposal fields its question writes, refusing an
+// answer whose shape does not fit the question's control. A us_location
+// answer is checked against the U.S. places data and carries the data's
+// spelling of the city. Exported for tests.
+export const questionFieldAnswers = (
+  targetPaths: string[],
+  answer: QuestionAnswer,
+): { path: string; answer: string }[] => {
+  const answerType = targetPaths.length > 1 ? questionAnswerType(targetPaths).answerType : null;
+  if (answerType === "us_location") {
+    if (!isUsLocationQuestionAnswer(answer))
+      throw new ConversationError("INVALID_QUESTION_ANSWER", "Choose the city and the state where the event will be held.", 422);
+    const location = validateUsLocationAnswer(answer);
+    return [
+      { path: targetPaths[0], answer: location.city },
+      { path: targetPaths[1], answer: location.state },
+    ];
+  }
+  if (targetPaths.length > 1) {
+    if (!isDateTimeQuestionAnswer(answer))
+      throw new ConversationError("INVALID_QUESTION_ANSWER", "Both a load-in date and time are required.", 422);
+    return [
+      { path: targetPaths[0], answer: answer.date },
+      { path: targetPaths[1], answer: answer.time },
+    ];
+  }
+  if (typeof answer !== "string")
+    throw new ConversationError("INVALID_QUESTION_ANSWER", "This question requires one answer.", 422);
+  return [{ path: targetPaths[0], answer }];
+};
+
 export const patchConversationQuestion = async (req: AuthRequest, res: Response) => {
   try {
     const ctx = context(req);
@@ -195,6 +236,7 @@ export const patchConversationQuestion = async (req: AuthRequest, res: Response)
     // proposal as human data entry. normalizeCandidate rejects invalid values
     // with a friendly 422 BEFORE the question is resolved, so the UI re-asks.
     let appliedFields: AppliedAnswerField[] = [];
+    let answer: QuestionAnswer = update.answer;
     if (update.status === "answered") {
       const question = await withConversationProposalReference(
         ctx,
@@ -218,16 +260,15 @@ export const patchConversationQuestion = async (req: AuthRequest, res: Response)
           ? answerTargetPaths(question.paths)
           : [];
       if (targetPaths.length > 0) {
-        if (targetPaths.length === 1 && isDateTimeQuestionAnswer(update.answer))
-          throw new ConversationError("INVALID_QUESTION_ANSWER", "This question requires one answer.", 422);
-        if (targetPaths.length > 1 && !isDateTimeQuestionAnswer(update.answer))
-          throw new ConversationError("INVALID_QUESTION_ANSWER", "Both a load-in date and time are required.", 422);
-        const answers = targetPaths.length === 1
-          ? [{ path: targetPaths[0], answer: update.answer as string }]
-          : [
-              { path: targetPaths[0], answer: (update.answer as { date: string; time: string }).date },
-              { path: targetPaths[1], answer: (update.answer as { date: string; time: string }).time },
-            ];
+        const answers = questionFieldAnswers(targetPaths, update.answer);
+        if (isUsLocationQuestionAnswer(update.answer)) answer = { city: answers[0].answer, state: answers[1].answer };
+        const dueDate = answers.find((item) => item.path === PROPOSAL_DUE_DATE_PATH)?.answer;
+        if (dueDate)
+          await validateProposalDueDateAnswer({
+            organizationMongoId: ctx.organizationMongoId,
+            actorUserMongoId: ctx.actorUserMongoId,
+            proposalMongoId,
+          }, dueDate);
         appliedFields = (await applyAnswersToProposalFields({
           organizationMongoId: ctx.organizationMongoId,
           actorUserMongoId: ctx.actorUserMongoId,
@@ -247,7 +288,7 @@ export const patchConversationQuestion = async (req: AuthRequest, res: Response)
           proposalMongoId,
           questionId: targetQuestionId,
           status: update.status,
-          answer: questionAnswerText(update.answer),
+          answer: questionAnswerText(answer),
           appliedPath: appliedField?.path ?? null,
           appliedPaths: appliedFields.map((field) => field.path),
         }),

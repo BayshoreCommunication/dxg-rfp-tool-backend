@@ -603,6 +603,35 @@ Operators can still run `scripts/placeLegacyCustomer.js` by hand as a one-off ta
 - `orphanedRfps` `{ total, organizations, target: 0 }`: RFPs whose owner is not an active member of the RFP's organization, from the same check the nightly job runs.
 - A `rate` or `medianSeconds` is `null` when there is nothing to measure yet.
 
+## Guided intake: venue location and U.S. city lookup
+
+Venues are in the United States. The guided intake asks city and state as **one question**, right after the venue name (the opening eight are event name, start date, end date, format, type, venue name, location, attendees). There is no separate state question; open rows stored for the single `venueCity` or `venueState` path before this change remain plain text questions with their old wording.
+
+**City lookup.** `GET /api/v1/locations/us-cities?q=<text>&limit=<1..20, default 10>` (`routes/locationsRoute.ts`, `src/modules/locations/usPlaces.ts`). Authenticated (any signed-in user) and rate limited per user (600 per 15 minutes); it reads no tenant data, only the bundled U.S. Census 2024 Gazetteer places list (50 states + DC; `src/modules/locations/data/README.md`).
+
+```json
+200 { "data": {
+  "suggestions": [{ "city": "Portland", "state": "OR", "stateName": "Oregon" }],
+  "states": ["OR", "ME", "TN", "TX", "IN", "MI", "AR", "ND", "PA", "CT", "CO", "IA"]
+} }
+```
+
+- `q` is trimmed; under 2 characters returns `{ "suggestions": [], "states": [] }`. Over 100 characters, or a `limit` that is not a whole number from 1 to 20, is 400 `INVALID_LOCATION_QUERY` (problem+json).
+- Matching ignores case, accents and punctuation, and treats `St.`/`Saint`, `Ft.`/`Fort` and `Mt.`/`Mount` as equal.
+- `suggestions`: prefix matches on the name, also after a leading "St."/"Saint" (`louis` finds St. Louis); exact names first, then incorporated places, then larger places; no duplicates.
+- `states`: every state that has a place named exactly `q`, in the same order (largest first); `[]` when none. The dashboard narrows the state choice to these when non-empty.
+
+**The question.** In the conversation read, the location question has `paths: ["/content/venueSchedule/venueCity", "/content/venueSchedule/venueState"]`, `answerType: "us_location"`, `options: []` and the prompt "Where will the event be held? Choose the city and state." It is asked until both fields are filled, so a city extracted from a brief still gets its state asked. `suggestedAnswer` and `reviewAnswer` are strings: `"City, ST"` when both are known, `"City"` when only the city is, otherwise `null` (from extraction candidates first, then the proposal's saved values; once answered, the stored answer).
+
+**Answering it.** `PATCH /api/v1/proposals/:proposalId/conversation/questions/:questionId` with `{ "status": "answered", "answer": { "city": "Portland", "state": "ME" } }`. `state` is a 2-letter code of the 50 states or DC; `city` is 1 to 150 characters after trimming. Refusals are 422 `INVALID_QUESTION_ANSWER` with a message for the planner:
+
+- a plain string, a missing city or state, or a state outside the 51;
+- a city that is a known place but not in the chosen state: "Kansas City isn't in Nebraska. Pick one of: Missouri, Kansas."
+
+A city the data does not know is accepted with any valid state. The answer writes `venueSchedule.venueCity` (the data's spelling when known, e.g. "saint louis" → "St. Louis"), `venueSchedule.venueState` (the code) and `venueSchedule.timeZone` (from the city and state; replaced whenever the location changes) in one proposal update, and the stored answer text is `"City, ST"`.
+
+**Proposal due date.** A guided answer for `/content/budget/proposalSubmissionDueDate` must be on or before the event start (the earlier of `event.startDate` and `venueSchedule.showStartDate`, when set) and not before yesterday's date in UTC; otherwise 422 `INVALID_QUESTION_ANSWER` with "The proposal due date must be on or before the event start date (March 5, 2027)." or "The proposal due date can't be in the past." `PUT /api/proposals/:id` applies the same rule when the save **changes** `budget.proposalSubmissionDueDate` (400 `{ success: false, code: "INVALID_PROPOSAL_SCHEDULE", message }`); a save that repeats the stored date is never refused, so an RFP whose due date has passed stays editable.
+
 ## Where to find endpoints
 
 - Backend route overview and legacy API: `../README.md`.

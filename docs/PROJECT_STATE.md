@@ -555,6 +555,19 @@ production or staging copy was available. Results, timings, findings and the ste
   (dry run included), so it cannot share the database with a serving API, and a suspended
   customer becomes an active Planner in their holding tenant.
 
+### Guided intake asks city and state together (2026-11-30, branch `feat/us-location-question`, not merged)
+
+The guided intake asked the venue city, then attendance, then the state as free text (the city
+filled the state only for about 45 hard-coded markets). City and state are now one `us_location`
+question right after the venue name, attendance is the eighth opening question, and the intake has
+18 core slots instead of 19. `GET /api/v1/locations/us-cities` suggests cities and lists the states
+that have a city of that name, from the public-domain Census 2024 places list bundled in
+`src/modules/locations/data/`. Answers are checked against that list ("Kansas City isn't in
+Nebraska…") and write city, state and time zone together. Guided proposal-due-date answers, and
+proposal saves that change the due date, must fall on or before the event start and not in the
+past. Contract in `API.md`, "Guided intake: venue location and U.S. city lookup". The dashboard
+control is being built in parallel; open questions stored before this change stay plain text.
+
 ### Proposal edit and create no longer accept server-owned fields (2026-11-24, merged and on `production`)
 
 `PUT /api/proposals/:id` and `POST /api/proposals` wrote any field a client sent, including

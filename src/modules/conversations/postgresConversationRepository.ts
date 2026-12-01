@@ -5,6 +5,7 @@ import { withPostgresTransaction } from "../../../config/postgres";
 import { safeLog } from "../../shared/observability/safeTelemetry";
 import { syncFieldGapQuestions } from "./fieldGapQuestions";
 import { buildIntakeProgress } from "./intakeProgress";
+import { mongoPathFor } from "../candidateApplication/canonicalMapping";
 import { planExtractionQuestions, reconcileQuestionDuplicates } from "./questionReconciliation";
 import {
   CANONICAL_STANDALONE_VIDEO_RECORDING_ROOT,
@@ -20,6 +21,7 @@ import {
   questionAnswerType,
   questionPrompt,
   suggestedAnswerFor,
+  usLocationAnswerText,
   ROOM_SCHEDULE_ASSISTANT_ACTIONS,
   ROOM_SCHEDULE_GUIDANCE_MESSAGE,
   runStatusMessage,
@@ -453,11 +455,27 @@ export const conversationRepository = {
       // planner confirm every field. Conflict questions remain excluded: their
       // whole point is that the candidates disagree.
       const suggestions = new Map<string, unknown>();
+      const isLocationQuestion = (paths: string[]) => questionAnswerType(paths).answerType === "us_location";
       const reviewableFieldPaths = [...new Set(
         activeQuestions
-          .filter((q) => (q.status === "open" || q.status === "answered") && q.issue_code !== "CROSS_SOURCE_CONFLICT" && (q.canonical_paths || []).length === 1)
-          .map((q) => q.canonical_paths[0] as string),
+          .filter((q) => (q.status === "open" || q.status === "answered") && q.issue_code !== "CROSS_SOURCE_CONFLICT" &&
+            ((q.canonical_paths || []).length === 1 || isLocationQuestion(q.canonical_paths || [])))
+          .flatMap((q) => q.canonical_paths as string[]),
       )];
+      // A us_location question is prefilled from extraction candidates first,
+      // then from what the proposal already holds (a city written from a brief).
+      const proposalValue = (path: string): unknown => {
+        const mongoPath = mongoPathFor(path);
+        return intakeProposal && mongoPath
+          ? mongoPath.split(".").reduce<unknown>((node, key) =>
+              node && typeof node === "object" ? (node as Record<string, unknown>)[key] : undefined, intakeProposal)
+          : undefined;
+      };
+      const locationSuggestion = (paths: string[]): string | null => {
+        const value = (path: string | undefined) =>
+          path ? (suggestions.has(path) ? suggestions.get(path) : proposalValue(path)) : undefined;
+        return usLocationAnswerText(value(paths[0]), value(paths[1]));
+      };
       if (reviewableFieldPaths.length) {
         const latestRunId = await latestSucceededContextRun(c, proposalRefId);
         if (latestRunId) {
@@ -489,8 +507,9 @@ export const conversationRepository = {
                   ? q.answered_content.trim()
                   : null)
               : null;
-          const extractedValue =
-            (q.status === "open" || q.status === "answered") &&
+          const extractedValue = isLocationQuestion(paths)
+            ? (q.status === "open" || q.status === "answered") ? locationSuggestion(paths) : null
+            : (q.status === "open" || q.status === "answered") &&
             q.issue_code !== "CROSS_SOURCE_CONFLICT" &&
             paths.length === 1 &&
             suggestions.has(paths[0])

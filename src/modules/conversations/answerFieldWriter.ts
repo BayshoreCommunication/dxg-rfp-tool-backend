@@ -1,8 +1,9 @@
 import Proposal from "../../../modal/proposalsModel";
 import { normalizeCandidate } from "../candidateApplication/canonicalMapping";
 import { CandidateApplicationError } from "../candidateApplication/domain";
-import { isLoadInAfterShow } from "./domain";
-import { resolveVenueLocation } from "./venueLocationResolver";
+import { ConversationError, isLoadInAfterShow } from "./domain";
+import { resolveVenueLocation, venueTimeZone, type ResolvedVenueLocation } from "./venueLocationResolver";
+import { eventStartForDueDate, proposalDueDateProblem } from "../proposals/domain/proposalSchedule";
 import { isRetiredProposalWorkflowPath } from "../proposals/domain/workflowSections";
 
 export type AppliedAnswerField = { path: string; mongoPath: string; value: unknown };
@@ -75,6 +76,23 @@ const validateLoadInOrdering = async (
   return true;
 };
 
+// A guided proposal-due-date answer must fall on or before the event start
+// (event start date or show start date, whichever is earlier) and not before
+// yesterday (UTC). Throws 422 INVALID_QUESTION_ANSWER; a missing draft is left
+// to the writer, which then keeps the answer chat-only.
+export const validateProposalDueDateAnswer = async (
+  input: { organizationMongoId: string; actorUserMongoId: string; proposalMongoId: string },
+  dueDate: string,
+  now: Date = new Date(),
+): Promise<void> => {
+  const proposal = await Proposal.findOne(ownedDraftFilter(input)) // tenant-scoped: ownedDraftFilter carries organizationId
+    .select("event.startDate venueSchedule.showStartDate")
+    .lean<{ event?: Record<string, unknown>; venueSchedule?: Record<string, unknown> }>();
+  const start = eventStartForDueDate(proposal?.event?.startDate, proposal?.venueSchedule?.showStartDate);
+  const problem = proposalDueDateProblem(dueDate.trim(), start, now);
+  if (problem) throw new ConversationError("INVALID_QUESTION_ANSWER", problem, 422);
+};
+
 // Applies one typed answer or one deliberately supported composite answer in a
 // single Mongo update. Composite answers advance the proposal version once,
 // so the paired load-in date/time can never be observed half-written.
@@ -95,9 +113,18 @@ export const applyAnswersToProposalFields = async (input: {
   const draftExists = await validateLoadInOrdering(input, input.answers);
   if (!draftExists) return null;
   const locationAnswer = input.answers.find((item) => item.path === "/content/venueSchedule/venueCity");
-  const location = locationAnswer
-    ? resolveVenueLocation(locationAnswer.answer)
+  const stateAnswer = input.answers.find((item) => item.path === "/content/venueSchedule/venueState");
+  // A combined city + state answer (us_location question) carries the state
+  // itself; a city-only answer still derives it from the known markets.
+  const explicitLocation: ResolvedVenueLocation | null = locationAnswer && stateAnswer
+    ? (() => {
+        const timeZone = venueTimeZone(locationAnswer.answer, stateAnswer.answer);
+        return timeZone ? { city: locationAnswer.answer, state: stateAnswer.answer, timeZone } : null;
+      })()
     : null;
+  const location = explicitLocation ?? (locationAnswer && !stateAnswer
+    ? resolveVenueLocation(locationAnswer.answer)
+    : null);
   const normalizedFields = input.answers.map((item) => {
     const value = item.path === "/content/venueSchedule/venueCity" && location ? location.city : item.answer;
     return normalizeCandidate(item.path, value);
@@ -139,7 +166,30 @@ export const applyAnswersToProposalFields = async (input: {
         ],
       }
     : null;
-  const derivedSet = location
+  // An explicit city + state answer replaces the time zone whenever the
+  // location changes (or none is set); extraction (onlyIfEmpty) still only
+  // fills a blank one, and only for a compatible city.
+  const locationChanged = explicitLocation
+    ? {
+        $or: [
+          empty("venueSchedule.timeZone"),
+          { $ne: ["$venueSchedule.venueCity", explicitLocation.city] },
+          { $ne: ["$venueSchedule.venueState", explicitLocation.state] },
+        ],
+      }
+    : null;
+  const explicitTimeZoneCondition = explicitLocation
+    ? input.onlyIfEmpty
+      ? { $and: [empty("venueSchedule.timeZone"), locationCompatible] }
+      : locationChanged
+    : null;
+  const derivedSet = explicitLocation
+    ? {
+        "venueSchedule.timeZone": {
+          $cond: [explicitTimeZoneCondition, explicitLocation.timeZone, "$venueSchedule.timeZone"],
+        },
+      }
+    : location
     ? {
         "venueSchedule.venueState": {
           $cond: [
@@ -178,7 +228,14 @@ export const applyAnswersToProposalFields = async (input: {
           }
         : { $ne: [`$${field.mongoPath}`, field.mongoValue] },
     ),
-    ...(location
+    ...(explicitLocation
+      ? [{
+          $and: [
+            explicitTimeZoneCondition,
+            { $ne: [{ $ifNull: ["$venueSchedule.timeZone", ""] }, explicitLocation.timeZone] },
+          ],
+        }]
+      : location
       ? [
           input.onlyIfEmpty && locationCompatible
             ? { $and: [empty("venueSchedule.venueState"), locationCompatible] }
