@@ -61,8 +61,9 @@ before(async () => {
   await connectMongo();
   assert.equal(mongoose.connection.name, TEST_MONGODB_DB_NAME);
   await OrganizationVendor.init();
-  orgA = (await Organization.create({ name: 'Vendors A', slug: `intg-vendors-${randomMongoId().slice(0, 10)}` }))._id as mongoose.Types.ObjectId;
-  orgB = (await Organization.create({ name: 'Vendors B', slug: `intg-vendors-${randomMongoId().slice(0, 10)}` }))._id as mongoose.Types.ObjectId;
+  // Sending a vendor link is a plan feature (DECISIONS 2026-12-01); these organizations may send.
+  orgA = (await Organization.create({ name: 'Vendors A', slug: `intg-vendors-${randomMongoId().slice(0, 10)}`, plan: 'full_access' }))._id as mongoose.Types.ObjectId;
+  orgB = (await Organization.create({ name: 'Vendors B', slug: `intg-vendors-${randomMongoId().slice(0, 10)}`, plan: 'full_access' }))._id as mongoose.Types.ObjectId;
   orgIds.push(orgA, orgB);
   await member(orgA, 'owner', ['owner']);
   await member(orgA, 'admin', ['organization_admin']);

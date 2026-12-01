@@ -22,6 +22,10 @@ export interface PublicAccessRepository {
   revoke(id: string, organizationId: string, reason: string): Promise<boolean>;
   /** The organization a link belongs to, read without using the link. Null for an unknown link. */
   organizationOf?(tokenHash: string): Promise<string | null>;
+  /** The organization of a LIVE vendor:submit link for this proposal (not revoked, not expired, uses
+      left), read without using it. Null for any other token, so a dead or view-only link tells
+      the caller nothing. */
+  liveVendorLinkOrganizationOf?(tokenHash: string, resourceId: string, now: Date): Promise<string | null>;
 }
 
 // Told after a vendor response link is issued, so the RFP's invited-vendor count stays current

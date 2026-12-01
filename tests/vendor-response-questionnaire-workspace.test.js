@@ -387,15 +387,15 @@ test("workspace and publication routes retain grant, rate-limit, and authorizati
   );
   assert.match(
     routeSource,
-    /"\/workspace",\s*publicGrantLimit,\s*requirePublicGrant\("vendor:submit", \{ allowRecipientlessVendorRead: true \}\)/,
+    /"\/workspace",\s*publicGrantLimit,\s*vendorPortalOpen,\s*requirePublicGrant\("vendor:submit", \{ allowRecipientlessVendorRead: true \}\)/,
   );
   assert.match(
     routeSource,
-    /"\/questionnaires\/publish",\s*authenticate,\s*authorizeAction\("vendor-response:write"\),\s*plannerWriteLimit/,
+    /"\/questionnaires\/publish",\s*authenticate,\s*authorizeAction\("vendor-response:write"\),\s*responsesPlan,\s*plannerWriteLimit/,
   );
   assert.match(
     routeSource,
-    /"\/questionnaires\/capability",\s*authenticate,\s*authorizeAction\("vendor-response:write"\),\s*plannerWriteLimit/,
+    /"\/questionnaires\/capability",\s*authenticate,\s*authorizeAction\("vendor-response:write"\),\s*responsesPlan,\s*plannerWriteLimit/,
   );
 });
 
