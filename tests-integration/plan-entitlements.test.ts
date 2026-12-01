@@ -357,29 +357,81 @@ test('every gated route is refused on the free trial and open after a plan chang
   assert.equal((await call(org, 'GET', `/api/vendor-responses/${response._id}`)).status, 200);
 });
 
-test('a locked organization can still send to vendors, and the vendor link still works', async () => {
-  const org = await organization();
+// DECISIONS 2026-12-01: a plan without vendor responses cannot ask a vendor for one, and its vendor
+// links (already-sent ones included) are closed until the plan includes the feature.
+test('a locked organization cannot send to vendors, its sent links close, and they reopen on upgrade', async () => {
+  const org = await organization({ plan: 'full_access' });
   const proposal = await create(org);
   const proposalId = String(proposal.body.data._id);
   assert.equal((await call(org, 'PATCH', `/api/proposals/${proposalId}/status`, { status: 'submitted' })).status, 200);
 
+  // A link sent while the organization had the feature.
   const grant = await call(org, 'POST', '/api/public-access', { resourceId: proposalId, purpose: 'vendor:submit', recipient: 'vendor@example.test' });
   assert.equal(grant.status, 201, JSON.stringify(grant.body));
   const token = String(grant.body.grant?.token ?? '');
   assert.ok(token, JSON.stringify(grant.body));
+  const viewGrant = await call(org, 'POST', '/api/public-access', { resourceId: proposalId, purpose: 'proposal:view' });
+  assert.equal(viewGrant.status, 201, JSON.stringify(viewGrant.body));
+  const viewToken = String(viewGrant.body.grant?.token ?? '');
 
-  // The vendor's workspace is reached by grant alone and is never plan-gated.
-  const workspace = await fetch(`${baseUrl}/api/vendor-responses/workspace?proposalId=${proposalId}&email=vendor@example.test`, {
-    headers: { 'x-rfpilot-access-grant': token },
-  });
-  const body = await workspace.json() as Record<string, any>;
-  assert.notEqual(body.code, 'PLAN_FEATURE_LOCKED');
-  assert.equal(workspace.status, 200, JSON.stringify(body));
+  const workspace = async (grantToken: string) => {
+    const res = await fetch(`${baseUrl}/api/vendor-responses/workspace?proposalId=${proposalId}&email=vendor@example.test`, {
+      headers: { 'x-rfpilot-access-grant': grantToken },
+    });
+    return { status: res.status, body: await res.json() as Record<string, any> };
+  };
+  const proposalRead = async (grantToken: string) => {
+    const res = await fetch(`${baseUrl}/api/proposals/${proposalId}`, { headers: { 'x-rfpilot-access-grant': grantToken } });
+    return { status: res.status, body: await res.json() as Record<string, any> };
+  };
+  const uses = async () => (await PublicAccessGrant.findById(grant.body.grant.id).lean())?.useCount;
 
-  // The planner still can't read what comes back until the plan changes.
+  await setPlan(org, 'free_trial');
+
+  // Every way of asking a vendor is refused with the plan message.
+  const refusals: Array<[string, string, unknown]> = [
+    ['POST', '/api/public-access', { resourceId: proposalId, purpose: 'vendor:submit', recipient: 'other@example.test' }],
+    ['POST', '/api/emails/send', { proposalId, recipientEmails: ['other@example.test'], subject: 'Invite', message: 'Please respond' }],
+    ['POST', '/api/vendor-responses/questionnaires/publish', { proposalId }],
+    ['PATCH', '/api/vendor-responses/questionnaires/capability', { proposalId, enabled: true }],
+  ];
+  for (const [method, path, body] of refusals) {
+    const refused = await call(org, method, path, body);
+    assert.equal(refused.status, 403, `${method} ${path}: ${JSON.stringify(refused.body)}`);
+    assert.equal(refused.body.code, 'PLAN_FEATURE_LOCKED', `${method} ${path}`);
+    assert.equal(refused.body.feature, 'vendorResponses', `${method} ${path}`);
+  }
+  // A view link is still open on every plan.
+  assert.equal((await call(org, 'POST', '/api/public-access', { resourceId: proposalId, purpose: 'proposal:view' })).status, 201);
+
+  // The link already sent is closed, names no plan, and spends no use.
+  const usesBefore = await uses();
+  const closed = await workspace(token);
+  assert.equal(closed.status, 403, JSON.stringify(closed.body));
+  assert.equal(closed.body.code, 'VENDOR_RESPONSES_CLOSED');
+  assert.doesNotMatch(JSON.stringify(closed.body), /plan|upgrade/i);
+  const closedRead = await proposalRead(token);
+  assert.equal(closedRead.status, 403, JSON.stringify(closedRead.body));
+  assert.equal(closedRead.body.code, 'VENDOR_RESPONSES_CLOSED');
+  assert.equal(await uses(), usesBefore);
+
+  // The view link still opens the proposal; a dead link learns nothing about the plan.
+  assert.equal((await proposalRead(viewToken)).status, 200);
+  const unknown = await workspace('not-a-real-grant-token');
+  assert.notEqual(unknown.body.code, 'VENDOR_RESPONSES_CLOSED');
+  const viewOnPortal = await workspace(viewToken);
+  assert.notEqual(viewOnPortal.body.code, 'VENDOR_RESPONSES_CLOSED');
+  assert.deepEqual(viewOnPortal, unknown);
+
+  // The planner still can't read responses.
   const locked = await call(org, 'GET', '/api/vendor-responses/proposals');
   assert.equal(locked.status, 403);
   assert.equal(locked.body.code, 'PLAN_FEATURE_LOCKED');
+
+  // An upgrade reopens the link already sent.
+  await setPlan(org, 'full_access');
+  const reopened = await workspace(token);
+  assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
 });
 
 test('the gate is the same for a foreign id and a missing one', async () => {

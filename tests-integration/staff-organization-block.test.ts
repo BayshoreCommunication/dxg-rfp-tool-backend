@@ -147,6 +147,8 @@ before(async () => {
   b = await seedOrganization(`B Company ${tag}`);
   aId = oid(a.organizationId);
   bId = oid(b.organizationId);
+  // A and B send vendor links, a plan feature (DECISIONS 2026-12-01).
+  await Organization.updateMany({ _id: { $in: [aId, bId] } }, { $set: { plan: "full_access" } });
 
   for (const [account, organizationId] of [[accounts.a, aId], [accounts.b, bId], [accounts.both, bId]] as const) {
     await User.create({ _id: account.id, name: `Block ${account.email}`, email: account.email, password: PASSWORD, role: "customer", organizationId, isBlocked: false });
