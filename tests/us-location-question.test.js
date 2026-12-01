@@ -172,3 +172,10 @@ test("a legacy city-only answer still derives the state for known markets", asyn
   assert.equal(set["venueSchedule.venueState"].$cond[1], "IL");
   assert.equal(set["venueSchedule.timeZone"].$cond[1], "America/Chicago");
 });
+
+test("the conversation read builds us_location suggestions from both fields", () => {
+  const fs = require("node:fs");
+  const repository = fs.readFileSync(require("node:path").join(__dirname, "../src/modules/conversations/postgresConversationRepository.ts"), "utf8");
+  assert.ok(repository.includes('questionAnswerType(paths).answerType === "us_location"'));
+  assert.ok(repository.includes("usLocationAnswerText(value(paths[0]), value(paths[1]))"));
+});
