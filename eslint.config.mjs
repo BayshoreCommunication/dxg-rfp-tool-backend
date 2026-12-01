@@ -68,6 +68,8 @@ export default tseslint.config(
       "scripts/launchMetricsReport.ts",
       "controller/launchMetricsController.ts",
       "routes/launchMetricsRoute.ts",
+      "controller/locationsController.ts",
+      "routes/locationsRoute.ts",
       "scripts/migrateAdminAccounts.ts",
       "scripts/migratePostgres.ts",
       "scripts/markPlatformOrganization.ts",
