@@ -1,10 +1,29 @@
 import type { InvitationEmail } from "../domain/ports";
+import {
+  EMAIL_COLOR,
+  emailBadgeRow,
+  emailButton,
+  emailDetails,
+  emailFinePrint,
+  emailHeading,
+  emailParagraph,
+  emailPill,
+  renderEmailLayout,
+} from "../../../../utils/emailLayout";
 
 const ROLE_LABELS: Record<InvitationEmail["role"], string> = {
   organization_admin: "Admin",
   team_manager: "Team Manager",
   planner: "Planner",
   viewer: "Viewer",
+};
+
+// What each role can do, in a few words beside the role name.
+const ROLE_HINTS: Record<InvitationEmail["role"], string> = {
+  organization_admin: "Manages people and settings",
+  team_manager: "Leads a team's proposals",
+  planner: "Creates and sends proposals",
+  viewer: "Can view shared proposals",
 };
 
 const escapeHtml = (value: string): string =>
@@ -49,17 +68,31 @@ export const renderInvitationEmail = (email: InvitationEmail): RenderedInvitatio
   ].filter((line, index, lines) => line !== "" || (index > 0 && lines[index - 1] !== "")).join("\n").trim();
 
   const url = escapeHtml(email.acceptUrl);
-  const html = `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:auto;padding:32px;background:#f9f9f9;border-radius:12px;">
-      <h2 style="color:#0f1b57;margin:0 0 8px;">${reminder ? "Your invitation expires tomorrow" : `Join ${escapeHtml(organization)} on RFPilot`}</h2>
-      <p style="color:#555;margin:0 0 24px;line-height:1.5;">${escapeHtml(lead)}</p>
-      <p style="margin:0 0 24px;">
-        <a href="${url}" style="display:inline-block;background:#0f1b57;color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;">Accept invitation</a>
-      </p>
-      <p style="color:#888;font-size:12px;margin:0 0 8px;">Or paste this link into your browser:<br><span style="word-break:break-all;">${url}</span></p>
-      <p style="color:#888;font-size:12px;margin:0 0 8px;">The link works once and expires on ${escapeHtml(expires)}.${replaced ? ` ${escapeHtml(replaced)}` : ""}</p>
-      <p style="color:#888;font-size:12px;margin:0;">If you weren't expecting this, you can ignore this email.</p>
-    </div>
-  `;
+  const initials = (inviter ?? organization)
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]!.toUpperCase())
+    .join("");
+  const rows: Array<[string, string]> = [
+    ["Organization", escapeHtml(organization)],
+    ["Your role", `${escapeHtml(role)}&nbsp; ${emailPill(ROLE_HINTS[email.role])}`],
+    ...(team ? [["Team", escapeHtml(team)] as [string, string]] : []),
+    [reminder ? "Expires" : "Invite expires", escapeHtml(expires)],
+  ];
+  const html = renderEmailLayout({
+    preheader: reminder
+      ? `Your invitation to ${organization} expires tomorrow. Accept it before ${expires}.`
+      : `${who} to ${organization} on RFPilot. The link works once and expires on ${expires}.`,
+    accent: reminder ? EMAIL_COLOR.amber : undefined,
+    body: `
+      ${reminder ? `<div style="margin:0 0 16px;">${emailPill("Expires tomorrow", "amber")}</div>` : ""}
+      ${inviter ? emailBadgeRow({ text: escapeHtml(initials), size: 48 }, `<div style="color:#1f2937;font-size:15px;font-weight:700;">${escapeHtml(inviter)}</div><div style="color:#6b7280;font-size:13px;">invited you to ${escapeHtml(organization)}</div>`) : ""}
+      ${emailHeading(reminder ? "Your invitation expires tomorrow" : `Join ${escapeHtml(organization)} on RFPilot`)}
+      ${emailParagraph(`${escapeHtml(lead)} RFPilot is where your team builds event proposals, sends them to vendors and compares the responses in one place.`)}
+      ${emailDetails(rows)}
+      <div style="margin:26px 0 8px;">${emailButton("Accept invitation", url)}</div>
+      ${emailFinePrint(`The link works once and expires on ${escapeHtml(expires)}.${replaced ? ` ${escapeHtml(replaced)}` : ""}<br>If the button doesn't work, paste this link into your browser:<br><span style="color:#0069a0;word-break:break-all;">${url}</span><br>If you weren't expecting this, you can ignore this email.`)}`,
+  });
   return { subject, html, text };
 };

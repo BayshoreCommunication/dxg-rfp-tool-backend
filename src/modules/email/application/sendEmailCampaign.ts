@@ -3,6 +3,20 @@ import type {
   CampaignRecipient,
   EmailCampaignSendingRepository,
 } from "../domain/ports/emailCampaignSendingPorts";
+import {
+  EMAIL_COLOR,
+  emailButton,
+  emailButtons,
+  emailEyebrow,
+  emailFinePrint,
+  emailHeading,
+  emailNote,
+  emailQuote,
+  emailSectionTitle,
+  emailSteps,
+  emailSubtle,
+  renderEmailLayout,
+} from "../../../../utils/emailLayout";
 
 const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
 const slug = (value: string) =>
@@ -47,36 +61,43 @@ const emailHtml = (input: {
   reference: string;
   vendorClickUrl: string;
   vendorUrl: string;
-}) => `
-  <div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;padding:24px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
-    <p style="margin:0 0 8px;color:#0f172a;font-size:14px;">You have received a proposal from RFPilot.</p>
-    <h2 style="margin:0 0 8px;color:#0f172a;font-size:22px;">${escapeHtml(input.title)}</h2>
-    <p style="margin:0 0 14px;color:#64748b;font-size:12px;">Reference: ${escapeHtml(input.reference)}</p>
-    <div style="margin:0 0 20px;color:#334155;font-size:14px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(input.message)}</div>
-    <div style="margin:0 0 18px;padding:14px;border-radius:10px;background:#ffffff;border:1px solid #dbeafe;"><p style="margin:0 0 4px;color:#0f172a;font-size:13px;font-weight:700;">Proposal Preview</p><p style="margin:0;color:#475569;font-size:12px;">${escapeHtml(input.title)}</p></div>
-    <a href="${input.clickUrl}" style="display:inline-block;background:#06b6d4;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700;">View Proposal</a>
-    <div style="margin:24px 0 0;padding-top:20px;border-top:1px solid #e2e8f0;"><p style="margin:0 0 10px;color:#334155;font-size:13px;font-weight:600;">Ready to respond to this proposal?</p><a href="${input.vendorClickUrl}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700;">Submit Your Proposal</a></div>
-    <p style="margin:16px 0 0;color:#64748b;font-size:12px;">If the button does not work, copy this link: <a href="${input.proposalUrl}" style="color:#0284c7;text-decoration:underline;">${input.proposalUrl}</a></p>
-    <p style="margin:8px 0 0;color:#64748b;font-size:12px;">To send feedback, copy this link: <a href="${input.vendorUrl}" style="color:#0284c7;text-decoration:underline;">${input.vendorUrl}</a></p>
-    <img src="${input.openUrl}" alt="" width="1" height="1" style="display:block;opacity:0;" />
-  </div>
-`;
+}) =>
+  renderEmailLayout({
+    preheader: `You've received a proposal for ${input.title}. Review it and send your response through RFPilot.`,
+    footerNote: "You're receiving this because an event planner invited you to respond on RFPilot.",
+    body: `
+      ${emailEyebrow("New proposal for you")}
+      ${emailHeading(escapeHtml(input.title))}
+      ${emailSubtle(`You have received a proposal from RFPilot &nbsp;·&nbsp; Reference ${escapeHtml(input.reference)}`)}
+      ${emailQuote(input.message)}
+      ${emailSectionTitle("How to respond")}
+      ${emailSteps([
+        ["Review the proposal", "The event details, rooms, schedule and what the planner needs from you."],
+        ["Submit your response", "Answer the questions, add your pricing and attach files. You can update it later from the same link."],
+      ])}
+      ${emailButtons([emailButton("View Proposal", input.clickUrl), emailButton("Submit Your Proposal", input.vendorClickUrl, "secondary")])}
+      ${emailFinePrint(`If the button does not work, copy this link: <a href="${input.proposalUrl}" style="color:${EMAIL_COLOR.brandDark};word-break:break-all;">${input.proposalUrl}</a><br>To send your response, copy this link: <a href="${input.vendorUrl}" style="color:${EMAIL_COLOR.brandDark};word-break:break-all;">${input.vendorUrl}</a><br>These links are personal to you, so please don't forward this email.`)}
+      <img src="${input.openUrl}" alt="" width="1" height="1" style="display:block;opacity:0;border:0;" />`,
+  });
 
 /**
  * A question to one vendor about a response they already sent. Unlike the
  * invitation, it carries no "View Proposal" or "Submit Your Proposal" buttons
  * and no access links — the vendor simply replies to the sender.
  */
-const questionEmailHtml = (input: { title: string; message: string; reference: string; openUrl: string }) => `
-  <div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;padding:24px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
-    <p style="margin:0 0 8px;color:#0f172a;font-size:14px;">A question about your response to</p>
-    <h2 style="margin:0 0 8px;color:#0f172a;font-size:22px;">${escapeHtml(input.title)}</h2>
-    <p style="margin:0 0 14px;color:#64748b;font-size:12px;">Reference: ${escapeHtml(input.reference)}</p>
-    <div style="margin:0 0 20px;color:#334155;font-size:14px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(input.message)}</div>
-    <p style="margin:16px 0 0;color:#64748b;font-size:12px;">Reply to this email to answer.</p>
-    <img src="${input.openUrl}" alt="" width="1" height="1" style="display:block;opacity:0;" />
-  </div>
-`;
+const questionEmailHtml = (input: { title: string; message: string; reference: string; openUrl: string }) =>
+  renderEmailLayout({
+    preheader: `The planner has a question about your response to ${input.title}.`,
+    footerNote: "You're receiving this because you responded to a proposal on RFPilot.",
+    body: `
+      ${emailEyebrow("A question for you")}
+      <div style="margin:0 0 6px;color:${EMAIL_COLOR.muted};font-size:14px;">A question about your response to</div>
+      ${emailHeading(escapeHtml(input.title))}
+      ${emailSubtle(`Reference ${escapeHtml(input.reference)}`)}
+      ${emailQuote(input.message)}
+      ${emailNote(`<strong style="color:${EMAIL_COLOR.ink};">Reply to this email to answer.</strong> Your reply goes straight to the planner.`)}
+      <img src="${input.openUrl}" alt="" width="1" height="1" style="display:block;opacity:0;border:0;" />`,
+  });
 
 export const createSendOwnedEmailCampaign = (dependencies: {
   repository: EmailCampaignSendingRepository;

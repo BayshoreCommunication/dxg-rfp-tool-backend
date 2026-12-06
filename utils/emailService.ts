@@ -1,5 +1,6 @@
 import nodemailer, { type SentMessageInfo, type Transporter } from "nodemailer";
 import { Resend } from "resend";
+import { emailCode, emailEyebrow, emailHeading, emailParagraph, emailPill, renderEmailLayout } from "./emailLayout";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -171,6 +172,20 @@ export function generateOtp(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
+const otpEmailHtml = (input: { eyebrow: string; heading: string; lead: string; code: string; ignore: string }): string =>
+  renderEmailLayout({
+    preheader: `Your RFPilot code is ${input.code}. It expires in 10 minutes.`,
+    body: `
+      ${emailEyebrow(input.eyebrow)}
+      ${emailHeading(input.heading)}
+      ${emailParagraph(input.lead)}
+      ${emailCode(input.code)}
+      ${emailPill("Expires in 10 minutes", "amber")}
+      <div style="margin-top:26px;padding:14px 16px;border-radius:12px;background:#f9fafb;color:#6b7280;font-size:13px;line-height:1.6;">
+        ${input.ignore} RFPilot will never ask you for this code by phone, chat or email.
+      </div>`,
+  });
+
 export async function sendSignupOtpEmail(
   email: string,
   otp: string
@@ -179,16 +194,13 @@ export async function sendSignupOtpEmail(
   await sendEmail({
     to: email,
     subject: "Verify your email - RFPilot",
-    html: `
-      <div style="font-family:Inter,sans-serif;max-width:480px;margin:auto;padding:32px;background:#f9f9f9;border-radius:12px;">
-        <h2 style="color:#0f1b57;margin-bottom:8px;">Email Verification</h2>
-        <p style="color:#555;margin-bottom:24px;">Use the code below to verify your email address. It expires in <strong>10 minutes</strong>.</p>
-        <div style="background:#fff;border:2px solid #35bdf2;border-radius:8px;padding:24px;text-align:center;">
-          <span style="font-size:40px;font-weight:bold;letter-spacing:12px;color:#0f1b57;">${otp}</span>
-        </div>
-        <p style="color:#888;font-size:12px;margin-top:24px;">If you did not request this, you can safely ignore this email.</p>
-      </div>
-    `,
+    html: otpEmailHtml({
+      eyebrow: "Verify your email",
+      heading: "Here's your sign-up code",
+      lead: "Enter this code on the RFPilot sign-up page to confirm your email address.",
+      code: otp,
+      ignore: '<strong style="color:#1f2937;">Didn\'t try to sign up?</strong> You can safely ignore this email; no account is created without the code.',
+    }),
   });
 }
 
@@ -199,16 +211,13 @@ export async function sendForgotPasswordOtpEmail(
   await sendEmail({
     to: email,
     subject: "Reset your password - RFPilot",
-    html: `
-      <div style="font-family:Inter,sans-serif;max-width:480px;margin:auto;padding:32px;background:#f9f9f9;border-radius:12px;">
-        <h2 style="color:#0f1b57;margin-bottom:8px;">Password Reset</h2>
-        <p style="color:#555;margin-bottom:24px;">Use the code below to reset your password. It expires in <strong>10 minutes</strong>.</p>
-        <div style="background:#fff;border:2px solid #35bdf2;border-radius:8px;padding:24px;text-align:center;">
-          <span style="font-size:40px;font-weight:bold;letter-spacing:12px;color:#0f1b57;">${otp}</span>
-        </div>
-        <p style="color:#888;font-size:12px;margin-top:24px;">If you did not request a password reset, please ignore this email.</p>
-      </div>
-    `,
+    html: otpEmailHtml({
+      eyebrow: "Password reset",
+      heading: "Here's your reset code",
+      lead: "Enter this code on the RFPilot reset page to choose a new password.",
+      code: otp,
+      ignore: '<strong style="color:#1f2937;">Didn\'t ask to reset your password?</strong> You can ignore this email; your password stays the same.',
+    }),
   });
 }
 
