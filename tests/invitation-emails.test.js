@@ -49,7 +49,8 @@ test("resend and reminder say the link replaces earlier ones; the reminder says 
 test("names are escaped in HTML and flattened in the subject", () => {
   const email = renderInvitationEmail({ ...base, organizationName: 'Evil <script>alert(1)</script>\r\nBcc: x@example.com', inviterName: '"Mallory" <img src=x>' });
   assert.ok(!email.html.includes("<script>"));
-  assert.ok(!email.html.includes("<img"));
+  assert.ok(!email.html.includes("<img src=x>"));
+  assert.ok(email.html.includes("&lt;img src=x&gt;"));
   assert.ok(email.html.includes("&lt;script&gt;"));
   assert.ok(!/[\r\n]/.test(email.subject));
 });
