@@ -9,6 +9,17 @@ const accessGrantFrom = (value?: string) => {
   } catch { return ""; }
 };
 
+/* An unknown or blocked tracking id falls back to the redirect the link carried. Only a URL on the
+   app's own origin is followed: every link RFPilot sends points there (sendEmailCampaign), and
+   following any other origin made /api/emails/click an open redirect. Anything else goes home. */
+const sameOriginOrBase = (value: string | undefined, frontendBaseUrl: string) => {
+  const home = base(frontendBaseUrl);
+  if (!value?.match(/^https?:\/\//i)) return home;
+  try {
+    return new URL(value).origin === new URL(home).origin ? value : home;
+  } catch { return home; }
+};
+
 /* The organization block (organizationBlock): an open or a click on an email of an organization
    that RFPilot staff blocked records nothing, and answers exactly as an unknown tracking id does
    (the pixel is still served, a click falls back to its redirect). `organizationBlocked` not
@@ -44,9 +55,7 @@ export const createTrackProposalClick = (dependencies: BlockAware & {
     const grant = accessGrantFrom(input.fallbackRedirect);
     return `${base(dependencies.frontendBaseUrl)}/proposal-view/${tracked.proposalSlug}?source=email${grant ? `&accessGrant=${encodeURIComponent(grant)}` : ""}`;
   }
-  return input.fallbackRedirect?.match(/^https?:\/\//i)
-    ? input.fallbackRedirect
-    : base(dependencies.frontendBaseUrl);
+  return sameOriginOrBase(input.fallbackRedirect, dependencies.frontendBaseUrl);
 };
 
 export const createTrackVendorResponseClick = (dependencies: BlockAware & {
@@ -63,7 +72,5 @@ export const createTrackVendorResponseClick = (dependencies: BlockAware & {
     const grant = accessGrantFrom(input.fallbackRedirect);
     return `${url}&tid=${encodeURIComponent(input.trackingId)}${grant ? `&accessGrant=${encodeURIComponent(grant)}` : ""}`;
   }
-  return input.fallbackRedirect?.match(/^https?:\/\//i)
-    ? input.fallbackRedirect
-    : base(dependencies.frontendBaseUrl);
+  return sameOriginOrBase(input.fallbackRedirect, dependencies.frontendBaseUrl);
 };

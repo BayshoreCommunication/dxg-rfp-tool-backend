@@ -30,9 +30,36 @@ export interface ISettings extends Document {
     signatureText: string;      // used when type = "Draw"
     signatureStyle: string;     // used when type = "Draw" (font family)
   };
+  notifications: {
+    mutedUntil: Date | null;
+    proposalViews: NotificationDeliveryPreference;
+    proposalDeadlines: NotificationDeliveryPreference;
+    vendorResponses: NotificationDeliveryPreference;
+    productUpdates: NotificationDeliveryPreference;
+    securityAlerts: NotificationDeliveryPreference;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
+
+type NotificationDeliveryPreference = {
+  inApp: boolean;
+  email: boolean;
+  frequency: "immediate" | "daily" | "weekly";
+};
+
+// The /notification/settings page saves these. Before this sub-schema existed Mongoose's strict
+// mode dropped them silently, so the save answered 200 and the page fell back to the defaults.
+// Defaults mirror DEFAULT_NOTIFICATION_PREFERENCES in the dashboard (lib/notifications/preferences.ts).
+const deliveryPreference = (inApp: boolean, email: boolean, frequency: string) =>
+  new Schema(
+    {
+      inApp: { type: Boolean, default: inApp },
+      email: { type: Boolean, default: email },
+      frequency: { type: String, enum: ["immediate", "daily", "weekly"], default: frequency },
+    },
+    { _id: false },
+  );
 
 const settingsSchema = new Schema<ISettings>(
   {
@@ -73,6 +100,14 @@ const settingsSchema = new Schema<ISettings>(
       signatureImageUrl: { type: String, default: "", trim: true },
       signatureText: { type: String, default: "", trim: true },
       signatureStyle: { type: String, default: "", trim: true },
+    },
+    notifications: {
+      mutedUntil: { type: Date, default: null },
+      proposalViews: { type: deliveryPreference(true, false, "immediate"), default: () => ({}) },
+      proposalDeadlines: { type: deliveryPreference(true, true, "immediate"), default: () => ({}) },
+      vendorResponses: { type: deliveryPreference(true, true, "immediate"), default: () => ({}) },
+      productUpdates: { type: deliveryPreference(true, false, "weekly"), default: () => ({}) },
+      securityAlerts: { type: deliveryPreference(false, true, "immediate"), default: () => ({}) },
     },
   },
   { timestamps: true }

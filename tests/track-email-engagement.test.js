@@ -47,20 +47,27 @@ test("tracked proposal click uses campaign slug and ignores supplied redirect", 
   );
 });
 
-test("unmatched click only accepts HTTP fallback URLs", async () => {
-  const track = createTrackProposalClick({
-    frontendBaseUrl: "https://app.example.com",
-    repository: { markProposalClickedOnce: async () => null },
-  });
-
-  assert.equal(
-    await track({ trackingId: "missing", fallbackRedirect: "javascript:alert(1)" }),
-    "https://app.example.com",
-  );
-  assert.equal(
-    await track({ trackingId: "missing", fallbackRedirect: "https://safe.example/x" }),
-    "https://safe.example/x",
-  );
+test("unmatched click only follows a fallback URL on the app's own origin", async () => {
+  for (const [create, method] of [
+    [createTrackProposalClick, "markProposalClickedOnce"],
+    [createTrackVendorResponseClick, "markVendorResponseClickedOnce"],
+  ]) {
+    const track = create({
+      frontendBaseUrl: "https://app.example.com/",
+      repository: { [method]: async () => null },
+    });
+    const home = "https://app.example.com";
+    assert.equal(await track({ trackingId: "missing", fallbackRedirect: "javascript:alert(1)" }), home);
+    assert.equal(await track({ trackingId: "missing", fallbackRedirect: "https://evil.example/x" }), home);
+    assert.equal(await track({ trackingId: "missing", fallbackRedirect: "https://app.example.com.evil.example/x" }), home);
+    assert.equal(await track({ trackingId: "missing", fallbackRedirect: "http://app.example.com/x" }), home);
+    assert.equal(await track({ trackingId: "missing", fallbackRedirect: "https://user@evil.example/x" }), home);
+    assert.equal(await track({ trackingId: "missing" }), home);
+    assert.equal(
+      await track({ trackingId: "missing", fallbackRedirect: "https://app.example.com/proposal-view/x?source=email" }),
+      "https://app.example.com/proposal-view/x?source=email",
+    );
+  }
 });
 
 test("vendor-response click omits recipient PII and preserves tracking context", async () => {
