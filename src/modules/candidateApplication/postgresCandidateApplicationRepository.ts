@@ -44,10 +44,13 @@ const tenant = async (c: PoolClient, external: string) => {
   ]);
   return r.rows[0].id;
 };
-const owned = async (c: PoolClient, proposalId: string, actor: string) => {
+// Access is decided before this by the RFP access policy (the controller calls
+// checkRequestProposalAccess: view to read, edit to review or apply), so the
+// reference is found by organization and proposal, not by its owner.
+const owned = async (c: PoolClient, org: string, proposalId: string) => {
   const r = await c.query<{ id: string }>(
-    "SELECT p.id FROM rfpilot.proposal_references p JOIN rfpilot.users u ON u.id=p.owner_user_id WHERE p.external_mongo_id=$1 AND u.external_mongo_id=$2 AND u.status='active'",
-    [proposalId, actor],
+    "SELECT p.id FROM rfpilot.proposal_references p WHERE p.organization_id=$1 AND p.external_mongo_id=$2",
+    [org, proposalId],
   );
   if (!r.rows[0])
     throw new CandidateApplicationError(
@@ -90,11 +93,7 @@ export const candidateApplicationRepository = {
   }) {
     return withPostgresTransaction(async (c) => {
       const org = await tenant(c, input.organizationMongoId),
-        proposalRef = await owned(
-          c,
-          input.proposalMongoId,
-          input.actorUserMongoId,
-        );
+        proposalRef = await owned(c, org, input.proposalMongoId);
       await run(c, input.runId, proposalRef);
       const existing = await c.query<any>(
         "SELECT * FROM rfpilot.candidate_review_sets WHERE run_id=$1 AND actor_external_user_id=$2 FOR UPDATE",
@@ -174,12 +173,8 @@ export const candidateApplicationRepository = {
     runId: string;
   }) {
     return withPostgresTransaction(async (c) => {
-      await tenant(c, input.organizationMongoId);
-      const proposalRef = await owned(
-        c,
-        input.proposalMongoId,
-        input.actorUserMongoId,
-      );
+      const org = await tenant(c, input.organizationMongoId);
+      const proposalRef = await owned(c, org, input.proposalMongoId);
       await run(c, input.runId, proposalRef);
       const review = await c.query<any>(
         "SELECT * FROM rfpilot.candidate_review_sets WHERE run_id=$1 AND actor_external_user_id=$2",
@@ -213,11 +208,7 @@ export const candidateApplicationRepository = {
   }) {
     return withPostgresTransaction(async (c) => {
       const org = await tenant(c, input.organizationMongoId),
-        proposalRef = await owned(
-          c,
-          input.proposalMongoId,
-          input.actorUserMongoId,
-        );
+        proposalRef = await owned(c, org, input.proposalMongoId);
       await run(c, input.runId, proposalRef);
       const key = `candidate_application:${PROPOSAL_CONTEXT_INPUT_VERSION}:${input.idempotencyKey}`,
         existing = await c.query<any>(
@@ -600,12 +591,8 @@ export const candidateApplicationRepository = {
     applicationId: string;
   }) {
     return withPostgresTransaction(async (c) => {
-      await tenant(c, input.organizationMongoId);
-      const proposalRef = await owned(
-        c,
-        input.proposalMongoId,
-        input.actorUserMongoId,
-      );
+      const org = await tenant(c, input.organizationMongoId);
+      const proposalRef = await owned(c, org, input.proposalMongoId);
       const a = await c.query<any>(
         `SELECT a.id,a.status,a.expected_proposal_version,a.resulting_proposal_version,
                 a.selected_count,a.safe_error_code,a.job_id,a.created_at,a.completed_at
