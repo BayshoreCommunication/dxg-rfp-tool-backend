@@ -663,8 +663,9 @@ deploys from `main` on Vercel at every merge.
 - Dashboard #104: the assistant keeps the conversation when the first send takes the
   organization's last free proposal, instead of replacing it with the limit screen.
 
-**Known, not fixed:** "Proposal was not found." still shows in the Review AI suggestions panel
-on three proposals, from an owner-only check in another backend module.
+**Known, fix open:** "Proposal was not found." still shows in the Review AI suggestions panel
+on three proposals, from owner-only checks in the context-run and candidate modules. #177 moves
+them to the RFP access policy; not yet released.
 
 ### After the release: fixes and production checks (2026-11-12 → 2026-11-16)
 
