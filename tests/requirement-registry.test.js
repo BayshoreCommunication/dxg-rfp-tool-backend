@@ -327,3 +327,13 @@ test("the requirement-set list counts only included requirements, matching what 
   assert.equal((repository.match(/requirement_count: requirements\.rows\.filter\(\(row: any\) => row\.included\)\.length/g) ?? []).length, 2);
   assert.doesNotMatch(repository, /requirement_count: requirements\.rows\.length/);
 });
+
+test("a stored money amount reads as money, titled by its field, not as Amount Minor", () => {
+  // canonicalMapping stores the extracted budget cap at budget.amountMinor.
+  const requirements = generateRequirements({ budget: { amountMinor: 18500000, currency: "usd" } });
+  const amount = requirements.find((item) => item.sourceLocator.path === "/content/budget/amountMinor");
+  assert.ok(amount, JSON.stringify(requirements.map((item) => item.sourceLocator.path)));
+  assert.equal(amount.title, "Budget");
+  assert.equal(amount.text, "Budget: $185,000.00 USD");
+  assert.equal(requirements.some((item) => /Amount Minor/.test(item.text)), false);
+});

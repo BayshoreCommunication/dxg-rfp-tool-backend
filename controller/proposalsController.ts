@@ -734,10 +734,11 @@ export const uploadProposalFiles = async (
     }
     const uploadFiles = Object.values(files ?? {})
       .flat()
-      .map(({ fieldname, originalname, path }) => ({
+      .map(({ fieldname, originalname, path, size }) => ({
         fieldname,
         originalname,
         path,
+        size,
       }));
     const result = await uploadOwnedProposalFiles({
       ownerUserId: userId,
@@ -757,7 +758,11 @@ export const uploadProposalFiles = async (
     if (respondIfProposalAccessDenied(res, error)) return;
     console.error("Upload proposal files error:", error);
     const uploadError = error as { code?: string; message?: string };
-    if (uploadError.code === "MALWARE_DETECTED" || uploadError.code === "MALWARE_SCAN_UNAVAILABLE") {
+    if (
+      uploadError.code === "MALWARE_DETECTED" ||
+      uploadError.code === "MALWARE_SCAN_UNAVAILABLE" ||
+      uploadError.code === "FILE_EMPTY"
+    ) {
       res.status(422).json({
         success: false,
         code: uploadError.code,

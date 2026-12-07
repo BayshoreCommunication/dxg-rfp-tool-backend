@@ -123,7 +123,10 @@ const words = (value: string) => value
   .join(" ");
 const FIELD_TITLES: Record<string, string> = { sacredConstraints: "Non-negotiable constraints" };
 const title = (segments: string[]) => {
-  const leaf = [...segments].reverse().find((part) => !/^\d+$/.test(part)) ?? "Requirement";
+  const named = [...segments].reverse().filter((part) => !/^\d+$/.test(part));
+  // Money is stored as { amountMinor, currency }; the field is known by its
+  // parent ("Budget"), never by the storage name "Amount Minor".
+  const leaf = (named[0] === "amountMinor" ? named[1] : named[0]) ?? "Requirement";
   const room = segments[0] === "roomByRoom" && /^\d+$/.test(segments[1] ?? "") ? `Room ${Number(segments[1]) + 1}: ` : "";
   const label = FIELD_TITLES[leaf] ?? words(leaf);
   return `${room}${label.charAt(0).toUpperCase()}${label.slice(1)}`.slice(0, 300);
@@ -132,6 +135,17 @@ const scalarText = (value: unknown) => {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
   return typeof value === "string" ? value.trim() : "";
+};
+/** 18500000 minor units of USD reads "$185,000.00 USD", not the raw integer. */
+const minorUnitsText = (value: unknown, currency: unknown) => {
+  const minor = typeof value === "string" ? Number(value) : value;
+  if (typeof minor !== "number" || !Number.isFinite(minor)) return "";
+  const code = typeof currency === "string" && /^[A-Za-z]{3}$/.test(currency.trim()) ? currency.trim().toUpperCase() : "USD";
+  try {
+    return `${new Intl.NumberFormat("en-US", { style: "currency", currency: code }).format(minor / 100)} ${code}`;
+  } catch {
+    return `${(minor / 100).toFixed(2)} ${code}`;
+  }
 };
 const requirementText = (segments: string[], value: string) => `${title(segments)}: ${value}`.slice(0, 8000);
 /**
@@ -230,6 +244,8 @@ export const generateRequirements = (
 ): GeneratedRequirement[] => {
   const activeProposal = activeProposalWorkflowContent(proposal);
   const output: GeneratedRequirement[] = [];
+  // The currency beside each amountMinor, by parent path, so the amount can be shown as money.
+  const currencyByParent = new Map<string, unknown>();
   const visit = (value: unknown, segments: string[]) => {
     const leaf = segments.at(-1) ?? "";
     if (CONTEXT_ONLY_FIELDS.has(leaf) || PRIVATE_LEAF.test(leaf)) return;
@@ -258,12 +274,16 @@ export const generateRequirements = (
       return;
     }
     if (value && typeof value === "object") {
+      if ("amountMinor" in (value as Record<string, unknown>))
+        currencyByParent.set(segments.join("/"), (value as Record<string, unknown>).currency);
       Object.entries(value as Record<string, unknown>)
         .sort(([a], [b]) => a.localeCompare(b))
         .forEach(([key, child]) => visit(child, [...segments, key]));
       return;
     }
-    const text = scalarText(value);
+    const text = leaf === "amountMinor"
+      ? minorUnitsText(value, currencyByParent.get(segments.slice(0, -1).join("/")))
+      : scalarText(value);
     if (!text || /^(https?:\/\/|s3:\/\/)/i.test(text) || text.includes("private/")) return;
     const path = `/${segments.join("/")}`;
     const kind = kindFor(path);

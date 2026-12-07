@@ -5,6 +5,9 @@ export type ProposalUploadFile = {
   fieldname: string;
   originalname: string;
   path: string;
+  // Bytes received. Optional so older callers keep working; when it is
+  // known, an empty file is refused before anything is stored.
+  size?: number;
 };
 
 export type ProposalUploadScan = (
@@ -13,7 +16,7 @@ export type ProposalUploadScan = (
 
 export class ProposalFileUploadError extends Error {
   constructor(
-    public readonly code: "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE",
+    public readonly code: "MALWARE_DETECTED" | "MALWARE_SCAN_UNAVAILABLE" | "FILE_EMPTY",
     message: string,
   ) {
     super(message);
@@ -33,6 +36,11 @@ export const createUploadProposalFiles = (dependencies: {
   files: ProposalUploadFile[];
 }) => {
   if (input.files.length === 0) return { kind: "no_files" as const };
+  // Checked for every file first, so a batch with an empty file stores none.
+  const empty = input.files.find((file) => file.size === 0);
+  if (empty) {
+    throw new ProposalFileUploadError("FILE_EMPTY", `${empty.originalname} is empty. Choose a file with content.`);
+  }
   const now = dependencies.now ?? Date.now;
   const results: Array<{
     fieldname: string;

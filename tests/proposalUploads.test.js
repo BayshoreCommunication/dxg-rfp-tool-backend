@@ -52,6 +52,32 @@ test("proposal uploads fail closed when malware scanning is unavailable", async 
   );
 });
 
+test("proposal uploads refuse an empty file before scanning or storing anything", async () => {
+  let scanned = 0;
+  const stored = [];
+  const upload = createUploadProposalFiles({
+    folderName: "rfp",
+    malwareScan: async () => {
+      scanned += 1;
+      return "clean";
+    },
+    storage: { upload: async ({ objectKey }) => { stored.push(objectKey); return objectKey; } },
+  });
+
+  await assert.rejects(
+    upload({
+      ownerUserId: "user-1",
+      files: [
+        { fieldname: "brandGuideFiles", originalname: "guide.pdf", path: "/tmp/guide.pdf", size: 2048 },
+        { fieldname: "brandGuideFiles", originalname: "empty.pdf", path: "/tmp/empty.pdf", size: 0 },
+      ],
+    }),
+    (error) => error instanceof ProposalFileUploadError && error.code === "FILE_EMPTY" && /empty\.pdf is empty/.test(error.message),
+  );
+  assert.equal(scanned, 0);
+  assert.deepEqual(stored, []);
+});
+
 test("public proposals keep categorized filenames but redact private URLs", () => {
   const result = redactProposalForPublicView({
     userId: "private-user",
