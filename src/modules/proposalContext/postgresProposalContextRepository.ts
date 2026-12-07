@@ -44,10 +44,15 @@ const tenant = async (c: PoolClient, external: string) => {
   ]);
   return r.rows[0].id;
 };
-const proposal = async (c: PoolClient, id: string, actor: string) => {
+// Access is decided before this by the RFP access policy (owner, team share or
+// organization role; the controller calls checkRequestProposalAccess), so the
+// reference is found by organization and proposal. Joining on the owner made
+// "Review AI suggestions" answer "Proposal was not found." to every teammate and
+// admin the editor itself let in. This repository no longer checks ownership.
+const proposal = async (c: PoolClient, org: string, id: string) => {
   const r = await c.query<{ id: string; external_mongo_id: string }>(
-    `SELECT p.id,p.external_mongo_id FROM rfpilot.proposal_references p JOIN rfpilot.users u ON u.id=p.owner_user_id WHERE p.external_mongo_id=$1 AND u.external_mongo_id=$2 AND u.status='active'`,
-    [id, actor],
+    `SELECT p.id,p.external_mongo_id FROM rfpilot.proposal_references p WHERE p.organization_id=$1 AND p.external_mongo_id=$2`,
+    [org, id],
   );
   if (!r.rows[0])
     throw new ProposalContextError(
@@ -94,7 +99,7 @@ export const proposalContextRepository = {
   }) {
     return withPostgresTransaction(async (c) => {
       const org = await tenant(c, input.organizationMongoId),
-        p = await proposal(c, input.proposalMongoId, input.actorUserMongoId),
+        p = await proposal(c, org, input.proposalMongoId),
         key = `proposal_context_extract:${PROPOSAL_CONTEXT_INPUT_VERSION}:${input.sourceIds ? "sources:" : input.live ? "live:" : ""}${input.idempotencyKey}`;
       if(input.sourceIds){
         const sources=await c.query<{id:string}>("SELECT id FROM rfpilot.document_sources WHERE id=ANY($1::uuid[]) AND organization_id=$2 AND proposal_reference_id=$3 AND status='ready' AND confidentiality='non_confidential' AND deleted_at IS NULL",[input.sourceIds,org,p.id]);
@@ -366,12 +371,8 @@ export const proposalContextRepository = {
     runId: string;
   }) {
     return withPostgresTransaction(async (c) => {
-      await tenant(c, input.organizationMongoId);
-      const p = await proposal(
-        c,
-        input.proposalMongoId,
-        input.actorUserMongoId,
-      );
+      const org = await tenant(c, input.organizationMongoId);
+      const p = await proposal(c, org, input.proposalMongoId);
       const run = await c.query<any>(
         `SELECT r.* FROM rfpilot.proposal_context_runs r
          JOIN rfpilot.ai_jobs j ON j.id=r.job_id AND j.input_version=$3

@@ -12,7 +12,10 @@ import {
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { after, before, test } from "node:test";
+import mongoose from "mongoose";
 import Proposal from "../modal/proposalsModel";
+import { appliedCandidateOperationIds } from "../src/modules/candidateApplication/appliedCandidateOperations";
+import { latestProposalContextRunId } from "../src/modules/proposalContext/latestProposalContext";
 import { candidateApplicationRepository } from "../src/modules/candidateApplication/postgresCandidateApplicationRepository";
 import { contextInput } from "../src/modules/proposalContext/domain";
 import { proposalContextRepository } from "../src/modules/proposalContext/postgresProposalContextRepository";
@@ -189,4 +192,28 @@ test("a stale expectedProposalVersion surfaces as a conflict", async () => {
   const afterDoc = await readProposal();
   assert.equal(afterDoc.version, 2, "conflicting application must not touch the proposal");
   assert.equal(afterDoc.event?.eventFormat, undefined, "conflicting candidate value must not be applied");
+});
+
+// Who may open "Review AI suggestions" is the RFP access policy's call, made in the
+// controllers (owner, team share or organization role), so the repositories no
+// longer refuse a non-owner. What they still refuse is another organization.
+test("a teammate in the same organization reads the context run, its own review and the latest run", async () => {
+  const teammate = { ...ids(), actorUserMongoId: new mongoose.Types.ObjectId().toHexString() };
+  const context = await proposalContextRepository.read({ ...teammate, runId });
+  assert.equal(context.run.id, runId);
+  assert.equal(context.operations.length, 2);
+  const latest = await latestProposalContextRunId(teammate);
+  assert.equal(latest, runId);
+  // Review decisions are per person: the teammate starts from an empty review.
+  const review = await candidateApplicationRepository.readReview({ ...teammate, runId });
+  assert.equal(review.revision, 0);
+  assert.equal(review.operations.length, 2);
+  assert.deepEqual(await appliedCandidateOperationIds({ ...teammate, runId }), await appliedCandidateOperationIds({ ...ids(), runId }));
+});
+
+test("the same lookups from another organization are refused", async () => {
+  const foreign = { ...ids(), organizationMongoId: new mongoose.Types.ObjectId().toHexString() };
+  await assert.rejects(() => proposalContextRepository.read({ ...foreign, runId }));
+  await assert.rejects(() => latestProposalContextRunId(foreign));
+  await assert.rejects(() => candidateApplicationRepository.readReview({ ...foreign, runId }));
 });
