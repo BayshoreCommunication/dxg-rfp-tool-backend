@@ -4,6 +4,8 @@ import {
   PROPOSAL_CONTEXT_INPUT_VERSION,
 } from "./domain";
 
+// The caller authorizes with the RFP access policy first; the run is found by
+// organization and proposal, not by the proposal's owner.
 export const latestProposalContextRunId = (input: {
   organizationMongoId: string;
   actorUserMongoId: string;
@@ -33,15 +35,14 @@ export const latestProposalContextRunId = (input: {
          JOIN rfpilot.ai_jobs j
            ON j.id=r.job_id AND j.input_version=$3
          JOIN rfpilot.proposal_references p ON p.id=r.proposal_reference_id
-         JOIN rfpilot.users u ON u.id=p.owner_user_id
         WHERE p.external_mongo_id=$1
-          AND u.external_mongo_id=$2
+          AND p.organization_id=$2
           AND r.status='succeeded'
           AND r.retention_until>now()
         ORDER BY r.created_at DESC LIMIT 1`,
       [
         input.proposalMongoId,
-        input.actorUserMongoId,
+        organization.rows[0].id,
         PROPOSAL_CONTEXT_INPUT_VERSION,
       ],
     );

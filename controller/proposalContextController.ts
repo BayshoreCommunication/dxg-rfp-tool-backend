@@ -10,6 +10,8 @@ import {
 } from "../src/modules/proposalContext/domain";
 import { proposalContextRepository } from "../src/modules/proposalContext/postgresProposalContextRepository";
 import { latestProposalContextRunId } from "../src/modules/proposalContext/latestProposalContext";
+import type { RfpAction } from "../src/modules/identity/domain/rfpAccessPolicy";
+import { checkRequestProposalAccess, isProposalAccessDenied } from "../src/modules/identity/application/proposalAccess";
 
 const requestContext = (req: AuthRequest) => {
   if (!contextEnabled())
@@ -40,6 +42,18 @@ const proposalId = (value: string) => {
       404,
     );
   return value;
+};
+// The same RFP access policy as the editor and the workflow: whoever may view the
+// proposal may read its AI suggestions, whoever may edit it may start a run.
+const authorize = async (actorUserMongoId: string, proposalMongoId: string, action: RfpAction) => {
+  try {
+    if ((await checkRequestProposalAccess(actorUserMongoId, proposalMongoId, action)) === "not_found")
+      throw new ProposalContextError("PROPOSAL_NOT_FOUND", "Proposal was not found.", 404);
+  } catch (error) {
+    if (isProposalAccessDenied(error))
+      throw new ProposalContextError("PROPOSAL_ACCESS_DENIED", error.message, 403);
+    throw error;
+  }
 };
 const runId = (value: string) => {
   if (
@@ -82,7 +96,7 @@ const handle = (res: Response, error: unknown) => {
 export const createSourceProposalContextJob = async (req: AuthRequest,res: Response) => {
   try {
     if(process.env.LIVE_AI_PROPOSAL_SOURCE_ENABLED!=="true")throw new ProposalContextError("LIVE_AI_SOURCE_DISABLED","Live AI proposal-source processing is disabled.",503);
-    const ctx=requestContext(req),input=sourceContextInput(req.body as Record<string,unknown>),result=await proposalContextRepository.create({...ctx,...input,live:true,proposalMongoId:proposalId(req.params.proposalId),idempotencyKey:idempotencyKey(req)});
+    const ctx=requestContext(req),input=sourceContextInput(req.body as Record<string,unknown>),proposalMongoId=proposalId(req.params.proposalId);await authorize(ctx.actorUserMongoId,proposalMongoId,"edit");const result=await proposalContextRepository.create({...ctx,...input,live:true,proposalMongoId,idempotencyKey:idempotencyKey(req)});
     void durableJobDispatcher.dispatch().catch(()=>undefined);
     res.status(result.created?202:200).json({data:{jobId:result.job.id,runId:result.runId,status:result.job.status,created:result.created,statusUrl:`/api/v1/jobs/${result.job.id}`,resultUrl:`/api/v1/proposals/${req.params.proposalId}/context-runs/${result.runId}`}});
   } catch(error){handle(res,error);}
@@ -95,11 +109,13 @@ export const createProposalContextJob = async (
   try {
     const ctx = requestContext(req),
       input = contextInput(req.body as Record<string, unknown>),
-      result = await proposalContextRepository.create({
+      proposalMongoId = proposalId(req.params.proposalId);
+    await authorize(ctx.actorUserMongoId, proposalMongoId, "edit");
+    const result = await proposalContextRepository.create({
         ...ctx,
         ...input,
         live: req.path.includes("live-context-jobs"),
-        proposalMongoId: proposalId(req.params.proposalId),
+        proposalMongoId,
         idempotencyKey: idempotencyKey(req),
       });
     void durableJobDispatcher.dispatch().catch(() => undefined);
@@ -124,11 +140,13 @@ export const getProposalContextRun = async (
   res: Response,
 ) => {
   try {
-    const ctx = requestContext(req);
+    const ctx = requestContext(req),
+      proposalMongoId = proposalId(req.params.proposalId);
+    await authorize(ctx.actorUserMongoId, proposalMongoId, "view");
     res.json({
       data: await proposalContextRepository.read({
         ...ctx,
-        proposalMongoId: proposalId(req.params.proposalId),
+        proposalMongoId,
         runId: runId(req.params.runId),
       }),
     });
@@ -142,8 +160,9 @@ export const getLatestProposalContextRun = async (
 ) => {
   try {
     const ctx = requestContext(req),
-      proposalMongoId = proposalId(req.params.proposalId),
-      latestRunId = await latestProposalContextRunId({
+      proposalMongoId = proposalId(req.params.proposalId);
+    await authorize(ctx.actorUserMongoId, proposalMongoId, "view");
+    const latestRunId = await latestProposalContextRunId({
         ...ctx,
         proposalMongoId,
       });
