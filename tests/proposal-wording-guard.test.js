@@ -85,7 +85,12 @@ const ALLOWED = [
   ["src/modules/organizationMembers/infrastructure/mongoMembershipStore.ts", 'super("selected RFPs not owned")', "internal error, caught in the same file"],
   ["controller/proposalTemplatesController.ts", 'console.error("RFP template error:"', "server log line"],
   ["src/modules/proposals/composition.ts", '"DXG-RFP-Tool"', "storage folder name"],
+  ["utils/emailLayout.ts", '<span style="color:#ffffff;">RFP</span>', "email logo wordmark: white RFP + blue ilot reads RFPilot"],
 ];
+
+// The email header writes the product name in two colours (white "RFP", blue "ilot"). Rejoin it
+// before checking rendered email, so only a real "RFP" noun fails.
+const joinWordmark = (html) => html.replace(/>RFP<\/span><span[^>]*>ilot</g, ">RFPilot<");
 
 const sourceFiles = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -203,7 +208,7 @@ test("plan refusals and rendered emails say proposal", () => {
       messages.push(email.subject, email.html, email.text);
     }
   }
-  assert.deepEqual(messages.filter((message) => RFP_NOUN.test(message)), []);
+  assert.deepEqual(messages.filter((message) => RFP_NOUN.test(joinWordmark(message))), []);
   assert.equal(messages[0], "Your plan includes 2 proposals and your organization has created 2. Contact us to upgrade.");
   assert.equal(messages[1], "Your plan includes 1 proposal and your organization has created 1. Contact us to upgrade.");
 });

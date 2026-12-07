@@ -161,7 +161,7 @@ export const renderEmailLayout = ({ preheader, body, accent = COLOR.brand, foote
       <tr><td style="background:${COLOR.header};border-radius:16px 16px 0 0;padding:20px 32px;">
         <table role="presentation" cellpadding="0" cellspacing="0"><tr>
           ${mark}
-          <td style="font-family:${FONT};font-size:24px;font-weight:800;line-height:1;letter-spacing:-.01em;"><span style="color:#ffffff;">RF</span><span style="color:${COLOR.brandLight};font-weight:400;">Pilot</span></td>
+          <td style="font-family:${FONT};font-size:24px;font-weight:800;line-height:1;letter-spacing:-.01em;"><span style="color:#ffffff;">RFP</span><span style="color:${COLOR.brandLight};font-weight:400;">ilot</span></td>
         </tr></table>
       </td></tr>
       <tr><td style="height:4px;background:${accent};line-height:4px;font-size:0;">&nbsp;</td></tr>
