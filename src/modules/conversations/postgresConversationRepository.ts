@@ -321,7 +321,7 @@ const messagePayload = (row: any, attachments: any[]) => ({
   jobId: row.job_id,
   status: row.status,
   createdAt: row.created_at,
-  attachments: attachments.filter((a) => a.message_id === row.id).map((a) => ({ sourceId: a.source_id, role: a.role, filename: a.safe_filename ?? null, sourceStatus: a.source_status ?? null })),
+  attachments: attachments.filter((a) => a.message_id === row.id).map((a) => ({ sourceId: a.source_id, role: a.role, filename: a.original_filename ?? a.safe_filename ?? null, sourceStatus: a.source_status ?? null })),
 });
 
 export const conversationRepository = {
@@ -417,7 +417,7 @@ export const conversationRepository = {
       );
       const attachments = rows.length
         ? (await c.query<any>(
-            `SELECT a.message_id,a.source_id,a.role,o.safe_filename,s.status source_status
+            `SELECT a.message_id,a.source_id,a.role,o.original_filename,o.safe_filename,s.status source_status
              FROM rfpilot.conversation_message_attachments a
              JOIN rfpilot.document_sources s ON s.id=a.source_id
              LEFT JOIN rfpilot.document_objects o ON o.source_id=s.id
