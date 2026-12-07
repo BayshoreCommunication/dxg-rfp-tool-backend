@@ -48,6 +48,7 @@ export const mongoGoogleAccountRepository: GoogleAccountRepository = {
       email: identity.email,
       avatar: identity.avatar,
       password: fallbackPasswordHash,
+      hasPassword: false,
       googleId: identity.subject,
     });
     return toSafeUser(user);

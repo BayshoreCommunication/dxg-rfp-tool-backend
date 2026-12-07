@@ -5,6 +5,7 @@ import type {
   AuthAccountRepository,
   SafeAuthUser,
 } from "../domain/ports/authAccountPorts";
+import { shouldUseLinkedProvider, type LinkedProvider } from "../domain/linkedProviders";
 import type { SecurityAuditWriter } from "../domain/ports/sessionPorts";
 
 const isAdminRole = (role?: string): boolean => {
@@ -16,6 +17,9 @@ type LoginResult =
   | { kind: "validation" }
   | { kind: "not_found" }
   | { kind: "wrong_password" }
+  // The password failed on an account that never chose one, or on an older account linked to
+  // Google or Microsoft: point at the provider, never "incorrect password".
+  | { kind: "use_linked_provider"; providers: LinkedProvider[] }
   | { kind: "not_admin" }
   | { kind: "blocked" }
   | { kind: "authenticated"; user: SafeAuthUser; token: ReturnType<AccessTokenIssuer["issue"]> };
@@ -59,6 +63,10 @@ export const createAuthenticateCredentials = (dependencies: {
   };
   if (!await dependencies.passwords.verify(password, credentials.passwordHash)) {
     await loginFailed("wrong_password");
+    const facts = { passwordSet: credentials.passwordSet, providers: credentials.linkedProviders ?? [] };
+    if (mode === "customer" && shouldUseLinkedProvider(facts)) {
+      return { kind: "use_linked_provider", providers: facts.providers };
+    }
     return { kind: "wrong_password" };
   }
   if (mode === "admin" && !isAdminRole(credentials.user.role)) return { kind: "not_admin" };

@@ -39,6 +39,7 @@ export const mongoUserAccountRepository: UserAccountRepository = {
     const update: Record<string, unknown> = { ...patch };
     if (patch.passwordHash !== undefined) {
       update.password = patch.passwordHash;
+      update.hasPassword = true;
       delete update.passwordHash;
     }
     const user = await User.findOneAndUpdate({ _id: id, ...tenantFilter() }, { $set: update }, {

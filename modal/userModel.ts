@@ -17,6 +17,9 @@ export interface IUser extends Document {
   email: string;
   phone?: string;
   password?: string;
+  // Whether the person chose a password. false: created by Google, Microsoft or company SSO
+  // with a random hash; unset: an account from before this field, unknown.
+  hasPassword?: boolean;
   avatar?: string;
   googleId?: string;
   federatedIdentities?: FederatedIdentity[];
@@ -57,6 +60,9 @@ const userSchema = new Schema<IUser>(
       required: [true, "Password is required"],
       minlength: [6, "Password must be at least 6 characters"],
       select: false, // Don't return password by default
+    },
+    hasPassword: {
+      type: Boolean,
     },
     avatar: {
       type: String,
