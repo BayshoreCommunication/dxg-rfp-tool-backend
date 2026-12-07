@@ -1,3 +1,4 @@
+import { linkedProviderMessage } from "../src/modules/auth/domain/linkedProviders";
 import type { Request, Response } from "express";
 import type { AuthRequest } from "../middleware/auth";
 import {
@@ -104,6 +105,9 @@ export const createInvitationController = (service: InvitationService = invitati
         return;
       case "wrong_password":
         res.status(401).json({ success: false, code: "WRONG_PASSWORD", message: "Incorrect password. Please try again." });
+        return;
+      case "use_linked_provider":
+        res.status(401).json({ success: false, code: "USE_LINKED_PROVIDER", providers: outcome.providers, message: linkedProviderMessage(outcome.providers) });
         return;
       case "blocked":
         res.status(403).json({ success: false, code: "USER_BLOCKED", message: "Your account has been blocked. Please contact support." });

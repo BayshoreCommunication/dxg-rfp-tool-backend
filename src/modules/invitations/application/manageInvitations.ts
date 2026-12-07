@@ -1,3 +1,4 @@
+import { shouldUseLinkedProvider, type LinkedProvider } from "../../auth/domain/linkedProviders";
 import {
   DEFAULT_DAILY_INVITATION_EMAIL_LIMIT,
   INVITATION_TTL_MS,
@@ -132,6 +133,9 @@ export type AcceptOutcome = TokenOutcome<
   | { kind: "account_not_found" }
   | { kind: "account_exists" }
   | { kind: "wrong_password" }
+  // The password failed on an account that never chose one (or an older one linked to Google or
+  // Microsoft): point at the provider, never "incorrect password".
+  | { kind: "use_linked_provider"; providers: LinkedProvider[] }
   | { kind: "blocked" }
   | { kind: "conflict"; code: "ALREADY_MEMBER" | "EMAIL_IN_ANOTHER_ORGANIZATION" | "LEGACY_ACCOUNT_PENDING_PLACEMENT" | "MEMBER_DEACTIVATED"; message: string }
   | { kind: "sso_required" }
@@ -496,7 +500,10 @@ export const createInvitationService = (deps: InvitationServiceDependencies) => 
       if (email !== invitation.email) return { kind: "email_mismatch" };
       const account = await deps.credentials.findCredentials(email);
       if (!account) return { kind: "account_not_found" };
-      if (!(await deps.passwords.verify(password, account.passwordHash))) return { kind: "wrong_password" };
+      if (!(await deps.passwords.verify(password, account.passwordHash))) {
+        const facts = { passwordSet: account.passwordSet, providers: account.linkedProviders ?? [] };
+        return shouldUseLinkedProvider(facts) ? { kind: "use_linked_provider", providers: facts.providers } : { kind: "wrong_password" };
+      }
       if (account.isBlocked) return { kind: "blocked" };
       const conflict = conflictFor((await deps.invitees.standings(invitation.organizationId, [email])).get(email));
       if (conflict) return conflict;
