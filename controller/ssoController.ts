@@ -25,7 +25,8 @@ const errorRedirect = (code: string, inviteToken: string | null) =>
     : `${dashboardUrl()}/sign-in?error=${safeCode(code)}`;
 
 /* POST /api/auth/sso/discover { email }  (dashboard server only)
-   Answers { method: "company" | "password" } for the sign-in page's email-first step. */
+   Answers { method: "company" | "password" | "social", providers? } for the sign-in page's
+   email-first step (see discoverSignInMethod.ts). */
 export const discoverSignIn = async (req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "no-store");
   if (!isAuthorizedBff(req)) {
@@ -38,7 +39,11 @@ export const discoverSignIn = async (req: Request, res: Response): Promise<void>
       res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "Enter a valid email address" });
       return;
     }
-    res.status(200).json({ success: true, method: result.method });
+    res.status(200).json({
+      success: true,
+      method: result.method,
+      ...(result.providers ? { providers: result.providers } : {}),
+    });
   } catch (error) {
     console.error("SSO discover error:", error instanceof Error ? error.name : "unknown");
     res.status(500).json({ success: false, code: "SSO_ERROR", message: "Request failed" });
