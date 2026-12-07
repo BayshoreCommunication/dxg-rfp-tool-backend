@@ -1,8 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createWithWorkflowProposalReference } = require("../src/modules/proposalWorkflow/proposalReference");
+const {
+  createWithWorkflowProposalReference,
+  createEnsureWorkflowProposalReference,
+} = require("../src/modules/proposalWorkflow/proposalReference");
+const proposalAccess = require("../src/modules/identity/application/proposalAccess");
 const { ProposalWorkflowError } = require("../src/modules/proposalWorkflow/domain");
-const { ConversationError } = require("../src/modules/conversations/domain");
 const { proposalWorkflowRepository } = require("../src/modules/proposalWorkflow/postgresProposalWorkflowRepository");
 const { postgresProposalReferenceRepository } = require("../src/modules/dataFoundation/infrastructure/postgresProposalReferenceRepository");
 const Proposal = require("../modal/proposalsModel").default ?? require("../modal/proposalsModel");
@@ -49,11 +52,11 @@ test("other workflow errors pass through without a repair", async () => {
   assert.equal(repairs, 0);
 });
 
-test("a repair that cannot find the owned proposal keeps the original 404", async () => {
+test("a repair that cannot find the proposal keeps the original 404", async () => {
   let attempts = 0;
   const original = missingReference();
   const run = createWithWorkflowProposalReference(async () => {
-    throw new ConversationError("PROPOSAL_NOT_FOUND", "Proposal was not found.", 404);
+    throw missingReference();
   });
   await assert.rejects(() => run(ctx, proposalId, async () => { attempts += 1; throw original; }), original);
   assert.equal(attempts, 1);
@@ -69,7 +72,43 @@ test("a repair blocked by the data foundation reports ORGANIZATION_NOT_READY as 
   );
 });
 
-test("the workflow endpoint backfills the reference for an owned proposal and answers 200", async (t) => {
+const OWNER = "6a58a2d07dac2b57c12d5249";
+
+test("the backfilled reference belongs to the proposal's owner, not to the teammate who opened it", async () => {
+  const upserts = [];
+  const lookups = [];
+  const ensure = createEnsureWorkflowProposalReference({
+    findProposal: async (organizationMongoId, proposalMongoId) => {
+      lookups.push({ organizationMongoId, proposalMongoId });
+      return { _id: proposalMongoId, userId: OWNER, eventName: "Northstar Summit" };
+    },
+    synchronize: async (input) => {
+      upserts.push(input);
+      return { kind: "synchronized" };
+    },
+  });
+  await ensure(ctx, proposalId);
+  assert.deepEqual(lookups, [{ organizationMongoId: ctx.organizationMongoId, proposalMongoId: proposalId }]);
+  assert.equal(upserts.length, 1);
+  assert.equal(upserts[0].ownerUserMongoId, OWNER);
+  assert.notEqual(upserts[0].ownerUserMongoId, ctx.actorUserMongoId);
+  assert.equal(upserts[0].eventType, "proposal.reference.backfilled");
+});
+
+test("a proposal that is gone from the organization is not backfilled", async () => {
+  let synchronized = 0;
+  const ensure = createEnsureWorkflowProposalReference({
+    findProposal: async () => null,
+    synchronize: async () => {
+      synchronized += 1;
+      return { kind: "synchronized" };
+    },
+  });
+  await assert.rejects(() => ensure(ctx, proposalId), (error) => error instanceof ProposalWorkflowError && error.status === 404);
+  assert.equal(synchronized, 0);
+});
+
+const withWorkflowEnv = (t) => {
   const saved = { flag: process.env.PROPOSAL_WORKFLOW_ENABLED, ai: process.env.AI_ENVIRONMENT };
   process.env.PROPOSAL_WORKFLOW_ENABLED = "true";
   process.env.AI_ENVIRONMENT = "test";
@@ -78,56 +117,102 @@ test("the workflow endpoint backfills the reference for an owned proposal and an
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
   });
-
-  let reads = 0;
-  const upserts = [];
-  const originals = {
-    read: proposalWorkflowRepository.read,
-    upsert: postgresProposalReferenceRepository.upsertWithOutbox,
-    findOne: Proposal.findOne,
-  };
+};
+const stub = (t, target, key, value) => {
+  const original = target[key];
+  target[key] = value;
   t.after(() => {
-    proposalWorkflowRepository.read = originals.read;
-    postgresProposalReferenceRepository.upsertWithOutbox = originals.upsert;
-    Proposal.findOne = originals.findOne;
+    target[key] = original;
   });
-  proposalWorkflowRepository.read = async () => {
-    reads += 1;
-    if (!upserts.length) throw missingReference();
-    return { workflow: { currentStep: 1 } };
-  };
-  postgresProposalReferenceRepository.upsertWithOutbox = async (input) => {
-    upserts.push(input);
-    return { proposalReferenceId: "ref-1", outboxEventId: "evt-1", referenceCreated: true, outboxCreated: true };
-  };
-  const ownershipQueries = [];
-  Proposal.findOne = (query) => {
-    ownershipQueries.push(query);
-    return { lean: async () => ({ _id: proposalId, eventName: "Northstar Summit" }) };
-  };
-
+};
+const call = async (handler, body) => {
   const res = {
     statusCode: 200,
     status(code) { this.statusCode = code; return this; },
     type() { return this; },
-    json(body) { this.body = body; return this; },
+    json(payload) { this.body = payload; return this; },
   };
-  await controller.getProposalWorkflow(
+  await handler(
     {
       user: { organizationId: ctx.organizationMongoId, userId: ctx.actorUserMongoId },
       params: { proposalId },
       headers: { "x-correlation-id": ctx.correlationId },
+      body,
     },
     res,
   );
+  return res;
+};
+
+test("a teammate the access policy lets in gets the workflow, with the reference backfilled for the owner", async (t) => {
+  // Production: the editor opened (policy allows team and admins) while the
+  // workflow answered "Proposal was not found." because it only knew owners.
+  withWorkflowEnv(t);
+  const checks = [];
+  stub(t, proposalAccess, "checkRequestProposalAccess", async (userId, id, action) => {
+    checks.push({ userId, id, action });
+    return "allowed";
+  });
+  let reads = 0;
+  const upserts = [];
+  stub(t, proposalWorkflowRepository, "read", async () => {
+    reads += 1;
+    if (!upserts.length) throw missingReference();
+    return { workflow: { currentStep: 1 } };
+  });
+  stub(t, postgresProposalReferenceRepository, "upsertWithOutbox", async (input) => {
+    upserts.push(input);
+    return { proposalReferenceId: "ref-1", outboxEventId: "evt-1", referenceCreated: true, outboxCreated: true };
+  });
+  const queries = [];
+  stub(t, Proposal, "findOne", (query) => {
+    queries.push(query);
+    return { lean: async () => ({ _id: proposalId, userId: OWNER, eventName: "Northstar Summit" }) };
+  });
+
+  const res = await call(controller.getProposalWorkflow);
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body.data, { workflow: { currentStep: 1 } });
+  assert.deepEqual(checks, [{ userId: ctx.actorUserMongoId, id: proposalId, action: "view" }]);
   assert.equal(reads, 2);
-  assert.equal(upserts.length, 1);
-  assert.equal(upserts[0].eventType, "proposal.reference.backfilled");
-  assert.equal(upserts[0].ownerUserMongoId, ctx.actorUserMongoId);
-  // Ownership is re-checked in MongoDB before anything is written.
-  assert.equal(ownershipQueries[0].userId, ctx.actorUserMongoId);
-  assert.equal(ownershipQueries[0].organizationId, ctx.organizationMongoId);
+  assert.equal(upserts[0].ownerUserMongoId, OWNER);
+  // The backfill looks the proposal up by organization, never by the viewer.
+  assert.equal(queries[0].userId, undefined);
+  assert.equal(queries[0].organizationId, ctx.organizationMongoId);
+});
+
+test("moving the step needs edit access, and a refusal is a 403 rather than a 404", async (t) => {
+  withWorkflowEnv(t);
+  const actions = [];
+  stub(t, proposalAccess, "checkRequestProposalAccess", async (_userId, _id, action) => {
+    actions.push(action);
+    throw new proposalAccess.ProposalAccessDeniedError();
+  });
+  let writes = 0;
+  stub(t, proposalWorkflowRepository, "setStep", async () => {
+    writes += 1;
+    return {};
+  });
+
+  const res = await call(controller.updateProposalWorkflowStep, { step: 2 });
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, "PROPOSAL_ACCESS_DENIED");
+  assert.deepEqual(actions, ["edit"]);
+  assert.equal(writes, 0);
+});
+
+test("a proposal outside the organization stays a 404 and touches nothing", async (t) => {
+  withWorkflowEnv(t);
+  stub(t, proposalAccess, "checkRequestProposalAccess", async () => "not_found");
+  let reads = 0;
+  stub(t, proposalWorkflowRepository, "read", async () => {
+    reads += 1;
+    return {};
+  });
+  const res = await call(controller.getProposalWorkflow);
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.body.code, "PROPOSAL_NOT_FOUND");
+  assert.equal(reads, 0);
 });
