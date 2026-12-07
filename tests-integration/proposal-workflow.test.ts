@@ -91,11 +91,23 @@ test("setStep sees the same publish status as read", async () => {
   }
 });
 
-test("a proposal owned by someone else is refused before either store is trusted", async () => {
+// Who may open the workflow is the RFP access policy's call, made in the
+// controller (owner, team share or organization role), so the repository no
+// longer refuses a non-owner. What it still refuses is another organization.
+test("a teammate in the same organization reads the same workflow as the owner", async () => {
+  const result = await proposalWorkflowRepository.read({
+    ...ctx(),
+    actorUserMongoId: new mongoose.Types.ObjectId().toHexString(),
+  });
+  assert.equal(result.facts.publishStatus, "unsubmitted");
+  assert.equal(result.steps.length, 5);
+});
+
+test("a proposal looked up from another organization is refused", async () => {
   await assert.rejects(() =>
     proposalWorkflowRepository.read({
       ...ctx(),
-      actorUserMongoId: new mongoose.Types.ObjectId().toHexString(),
+      organizationMongoId: new mongoose.Types.ObjectId().toHexString(),
     }),
   );
 });

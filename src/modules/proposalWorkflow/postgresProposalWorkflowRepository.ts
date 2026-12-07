@@ -6,13 +6,19 @@ import{CANONICAL_STANDALONE_VIDEO_RECORDING_ROOT,LEGACY_STANDALONE_VIDEO_RECORDI
 // Whether the RFP has gone out lives in Mongo with the rest of the proposal,
 // not in the AI domain, so the Publish step could never read as done from
 // Postgres alone. Read here rather than in the SQL facts for that reason.
-const publishStatus=async(proposalMongoId:string,actorUserMongoId:string,organizationMongoId:string):Promise<string|null>=>{
- const p=await Proposal.findOne({_id:proposalMongoId,userId:actorUserMongoId,organizationId:organizationMongoId}).select("status").lean<{status?:string}>();
+const publishStatus=async(proposalMongoId:string,_actorUserMongoId:string,organizationMongoId:string):Promise<string|null>=>{
+ const p=await Proposal.findOne({_id:proposalMongoId,organizationId:organizationMongoId}).select("status").lean<{status?:string}>();
  return p?.status??null;
 };
 type WorkflowRow={id:string;status:string;current_step:WorkflowStep;updated_at:Date};type FactsRow={source_count:number;ready_source_count:number;context_status:string|null;reviewed_count:number;applied_count:number;draft_status:string|null;gap_count:number|null;guidance_count:number|null;guidance_blocking_count:number|null;open_question_count:number;answered_question_count:number;accepted_section_count:number;rejected_section_count:number};
 const tenant=async(c:PoolClient,mongoId:string)=>{await c.query("SELECT set_config('app.organization_mongo_id',$1,true)",[mongoId]);const o=await c.query<{id:string}>("SELECT id FROM rfpilot.organizations WHERE external_mongo_id=$1 AND status='active'",[mongoId]);if(!o.rows[0])throw new ProposalWorkflowError("ORGANIZATION_NOT_READY","Organization data foundation is unavailable.",503);await c.query("SELECT set_config('app.organization_id',$1,true)",[o.rows[0].id]);return o.rows[0].id;};
-const proposal=async(c:PoolClient,org:string,proposalMongoId:string,owner:string)=>{const p=await c.query<{id:string}>(`SELECT p.id FROM rfpilot.proposal_references p JOIN rfpilot.users u ON u.id=p.owner_user_id WHERE p.organization_id=$1 AND p.external_mongo_id=$2 AND u.external_mongo_id=$3`,[org,proposalMongoId,owner]);if(!p.rows[0])throw new ProposalWorkflowError("PROPOSAL_NOT_FOUND","Proposal was not found.",404);return p.rows[0].id;};
+// Access is decided before this by the RFP access policy (owner, team share or
+// organization role), so the reference is found by proposal alone. Joining on
+// the owner made the stepper answer "Proposal was not found." to every
+// teammate and admin the editor itself let in. Callers MUST authorize with
+// checkRequestProposalAccess first; this repository no longer checks ownership.
+const proposal=async(c:PoolClient,org:string,proposalMongoId:string)=>{const p=await c.query<{id:string;owner:string}>("SELECT p.id,u.external_mongo_id AS owner FROM rfpilot.proposal_references p JOIN rfpilot.users u ON u.id=p.owner_user_id WHERE p.organization_id=$1 AND p.external_mongo_id=$2",[org,proposalMongoId]);
+if(!p.rows[0])throw new ProposalWorkflowError("PROPOSAL_NOT_FOUND","Proposal was not found.",404);return p.rows[0];};
 const facts=async(c:PoolClient,org:string,pid:string)=>{
  const r=await c.query<FactsRow>(`WITH latest_context AS (
   SELECT r.id,r.status FROM rfpilot.proposal_context_runs r
@@ -125,29 +131,29 @@ const present=(row:WorkflowRow,postgresFacts:Omit<WorkflowFacts,"publishStatus">
 // neither read depends on the other, so they go out together. Awaiting the
 // Mongo round trip first — as this did when the published phase was added —
 // paid its full latency on top of the transaction for no reason.
-const readParts=<T>(input:{organizationMongoId:string;actorUserMongoId:string;proposalMongoId:string},work:(c:PoolClient,org:string,pid:string)=>Promise<T>)=>
+const readParts=<T>(input:{organizationMongoId:string;actorUserMongoId:string;proposalMongoId:string},work:(c:PoolClient,org:string,pid:string,owner:string)=>Promise<T>)=>
  Promise.all([
   publishStatus(input.proposalMongoId,input.actorUserMongoId,input.organizationMongoId),
   withPostgresTransaction(async c=>{
-   const org=await tenant(c,input.organizationMongoId),pid=await proposal(c,org,input.proposalMongoId,input.actorUserMongoId);
-   const row=await work(c,org,pid);
+   const org=await tenant(c,input.organizationMongoId),ref=await proposal(c,org,input.proposalMongoId),pid=ref.id;
+   const row=await work(c,org,pid,ref.owner);
    return{row,f:await facts(c,org,pid)};
   }),
  ]);
 
 export const proposalWorkflowRepository={
  async read(input:{organizationMongoId:string;actorUserMongoId:string;proposalMongoId:string}){
-  const [publish,base]=await readParts(input,async(c,org,pid)=>{
+  const [publish,base]=await readParts(input,async(c,org,pid,owner)=>{
    const found=await c.query<WorkflowRow>("SELECT id,status,current_step,updated_at FROM rfpilot.proposal_workflows WHERE organization_id=$1 AND proposal_reference_id=$2",[org,pid]);
    if(found.rows[0])return found.rows[0];
-   const created=await c.query<WorkflowRow>(`INSERT INTO rfpilot.proposal_workflows(id,organization_id,proposal_reference_id,owner_external_user_id) VALUES($1,$2,$3,$4) RETURNING id,status,current_step,updated_at`,[uuidv7(),org,pid,input.actorUserMongoId]);
+   const created=await c.query<WorkflowRow>(`INSERT INTO rfpilot.proposal_workflows(id,organization_id,proposal_reference_id,owner_external_user_id) VALUES($1,$2,$3,$4) RETURNING id,status,current_step,updated_at`,[uuidv7(),org,pid,owner]);
    return created.rows[0];
   });
   return present(base.row,base.f,publish);
  },
  async setStep(input:{organizationMongoId:string;actorUserMongoId:string;proposalMongoId:string;step:WorkflowStep}){
-  const [publish,base]=await readParts(input,async(c,org,pid)=>{
-   const saved=await c.query<WorkflowRow>(`INSERT INTO rfpilot.proposal_workflows(id,organization_id,proposal_reference_id,owner_external_user_id,current_step) VALUES($1,$2,$3,$4,$5) ON CONFLICT(organization_id,proposal_reference_id) DO UPDATE SET current_step=EXCLUDED.current_step,updated_at=now() RETURNING id,status,current_step,updated_at`,[uuidv7(),org,pid,input.actorUserMongoId,input.step]);
+  const [publish,base]=await readParts(input,async(c,org,pid,owner)=>{
+   const saved=await c.query<WorkflowRow>(`INSERT INTO rfpilot.proposal_workflows(id,organization_id,proposal_reference_id,owner_external_user_id,current_step) VALUES($1,$2,$3,$4,$5) ON CONFLICT(organization_id,proposal_reference_id) DO UPDATE SET current_step=EXCLUDED.current_step,updated_at=now() RETURNING id,status,current_step,updated_at`,[uuidv7(),org,pid,owner,input.step]);
    return saved.rows[0];
   });
   return present(base.row,base.f,publish);
