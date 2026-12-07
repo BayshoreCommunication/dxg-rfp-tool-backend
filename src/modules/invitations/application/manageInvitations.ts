@@ -57,7 +57,7 @@ export const ROW_REFUSAL_MESSAGES: Record<RowRefusal, string> = {
   ALREADY_MEMBER: "This person is already a member of the organization.",
   MEMBER_DEACTIVATED: "This person is a deactivated member. Reactivate them instead of inviting.",
   EMAIL_IN_ANOTHER_ORGANIZATION: "This email belongs to a member of another organization and can't be invited.",
-  LEGACY_ACCOUNT_PENDING_PLACEMENT: "This account is waiting to be placed by DXG and can't be invited yet.",
+  LEGACY_ACCOUNT_PENDING_PLACEMENT: "This account is waiting to be set up by RFPilot support and can't be invited yet.",
 };
 
 export type InvitationView = {
