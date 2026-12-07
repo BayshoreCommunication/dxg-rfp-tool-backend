@@ -1,6 +1,6 @@
 # RFPilot AI — Project State & Handoff
 
-**Last updated:** 2026-12-01 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run (the production-copy rehearsal has to be repeated with the merged fix, #84), company single sign-on is untested on production, and ORG-503 is open (#95). See "Organization accounts", "After the release" and "Before launch" below.
+**Last updated:** 2026-12-07 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run (the production-copy rehearsal has to be repeated with the merged fix, #84), company single sign-on is untested on production, and ORG-503 is open (#95). Production was last released on 2026-12-07 (`22ae53a`); see "Releases 2026-12-01 → 2026-12-07". See "Organization accounts", "After the release" and "Before launch" below.
 
 This is the single document to read before picking the project up. It records
 what exists, why it is built the way it is, what is deliberately not done, and
@@ -516,13 +516,14 @@ Operational notes:
   that carries ORG-601, a staff admin sets DXG's own organization and any
   customer DXG wants unlocked to `full_access`, or they lose vendor responses
   and RFP intelligence.
-- Vendor sending is a plan feature too (2026-12-01, DECISIONS 2026-12-01, not
-  yet in `production`): a free-trial organization can no longer email vendor
-  invitations, publish the questionnaire, issue vendor links or record a
-  response for a vendor, and its vendor links (already-sent ones included)
-  answer `VENDOR_RESPONSES_CLOSED` until its plan includes vendor responses.
-  Before releasing it, make sure every organization that should keep
-  collecting responses is on `full_access`.
+- Vendor sending is a plan feature too (2026-12-01, DECISIONS 2026-12-01, on
+  `production` since 2026-12-01, #170/#171): a free-trial organization can no
+  longer email vendor invitations, publish the questionnaire, issue vendor
+  links or record a response for a vendor, and its vendor links (already-sent
+  ones included) answer `VENDOR_RESPONSES_CLOSED` until its plan includes
+  vendor responses. At release, DXG and Bayshore Communication were on
+  `full_access`; the other five production organizations (test and QA
+  accounts) are on `free_trial`.
 - Production now requires `OTP_PEPPER`, `TWO_FACTOR_ENCRYPTION_KEY` and
   `SSO_SECRET_KEY` (see `.env.example` and `docs/SSO_SETUP.md`); the API fails
   at startup without the pepper. The AWS deploy passes the 2FA and SSO keys to
@@ -562,7 +563,7 @@ production or staging copy was available. Results, timings, findings and the ste
   (dry run included), so it cannot share the database with a serving API, and a suspended
   customer becomes an active Planner in their holding tenant.
 
-### Guided intake asks city and state together (2026-11-30, branch `feat/us-location-question`, not merged)
+### Guided intake asks city and state together (2026-11-30; merged as #167, on `production` since 2026-12-01)
 
 The guided intake asked the venue city, then attendance, then the state as free text (the city
 filled the state only for about 45 hard-coded markets). City and state are now one `us_location`
@@ -573,7 +574,7 @@ that have a city of that name, from the public-domain Census 2024 places list bu
 Nebraska…") and write city, state and time zone together. Guided proposal-due-date answers, and
 proposal saves that change the due date, must fall on or before the event start and not in the
 past. Contract in `API.md`, "Guided intake: venue location and U.S. city lookup". The dashboard
-control is being built in parallel; open questions stored before this change stay plain text.
+control shipped in dashboard #99; open questions stored before this change stay plain text.
 
 ### Proposal edit and create no longer accept server-owned fields (2026-11-24, merged and on `production`)
 
@@ -616,6 +617,55 @@ order, while the dry run double-counted and the verifier passed
 ORG-107 migration. It is written from the local rehearsal only: seven steps are marked for the
 operator to confirm against the production deployment, and the snapshot rehearsal it requires
 as a go/no-go has not been run.
+
+### Releases 2026-12-01 → 2026-12-07
+
+Backend `production` is at `22ae53a` (2026-12-07), equal to `main` when written. The dashboard
+deploys from `main` on Vercel at every merge.
+
+**2026-12-01, release #168 (`ada77e5`)**
+
+- #166: chat intake reads day-first dates ("14 February 2027") and the event title in the
+  first message.
+- #167: the guided intake asks city and state together as one U.S. location question (see
+  "Guided intake asks city and state together"), and the proposal due date must fall on or
+  before the event start and not in the past. Dashboard #99 (the location control, banner
+  removed, clearer required marker, Next scrolls to the missing field) and #100 (onboarding
+  e2e drift, an 8 s scan-status deadline, the support button lifted above the composer).
+
+**2026-12-01, release #171 (`9193275`)**
+
+- #170: vendor sending is gated on the `vendorResponses` plan feature and free-trial vendor
+  links are closed (DECISIONS 2026-12-01; see the operational note under "Organization
+  accounts"). Dashboard #103 locks the invitation composer on such a plan.
+- #169: the draft, investment and vendor analysis reads carry `exportEnabled`. Dashboard #102
+  hides the download buttons while export is off and shows a refused download inline.
+  `PROPOSAL_EXPORT_ENABLED` is still off on production, so the buttons are hidden there.
+- Dashboard #101: long text in the assistant composer moves above its buttons.
+
+**2026-12-06 → 2026-12-07**
+
+- Both deploys on 2026-12-06 failed at the Trivy gate (mongoose CVE-2026-142596, HIGH).
+  `b11715c` moved mongoose to 8.24.12, and the next deploy passed.
+- Direct commits on `main`: one branded layout for every RFPilot email (`d8df986`, `d1f1548`),
+  notification preferences persist and unmatched email clicks only fall back to the app origin
+  (`b7e70c6`), and the pending-placement invitation error names RFPilot support (`b11715c`).
+- #172: an account created with Google, Microsoft or company SSO (`User.hasPassword: false`)
+  is sent to its provider at sign-in instead of the password step; a failed password on a
+  linked account answers `USE_LINKED_PROVIDER`, never "incorrect" (QA BUG-01; dashboard #105).
+- #173 and #175: the proposal workflow repairs a missing `proposal_references` row and follows
+  the RFP access policy instead of ownership (DECISIONS 2026-12-07). Before this, every proposal
+  editor in one organization showed "Proposal was not found." above a stepper stuck on
+  "Loading…".
+- #174: empty proposal files are refused (`FILE_EMPTY`), the requirement registry shows money as
+  written, and chat attachments keep their original filename (QA audit 2026-12-02; dashboard
+  #106).
+- Dashboard #104: the assistant keeps the conversation when the first send takes the
+  organization's last free proposal, instead of replacing it with the limit screen.
+
+**Known, fix open:** "Proposal was not found." still shows in the Review AI suggestions panel
+on three proposals, from owner-only checks in the context-run and candidate modules. #177 moves
+them to the RFP access policy; not yet released.
 
 ### After the release: fixes and production checks (2026-11-12 → 2026-11-16)
 
