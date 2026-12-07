@@ -22,6 +22,7 @@ import {
   authenticationSessions,
 } from "../src/modules/auth/composition";
 import type { OtpPurpose } from "../src/modules/auth/domain/ports/otpPorts";
+import { linkedProviderMessage } from "../src/modules/auth/domain/linkedProviders";
 import { twoFactor } from "../src/modules/twoFactor/composition";
 import type { PrimaryMethod } from "../src/modules/twoFactor/domain/secondFactorPolicy";
 
@@ -388,6 +389,17 @@ export const signInWithCredentials = async (req: Request, res: Response): Promis
       return;
     }
 
+    // Same status as a wrong password, so a dashboard without this code still shows a failure.
+    if (result.kind === "use_linked_provider") {
+      res.status(401).json({
+        success: false,
+        message: linkedProviderMessage(result.providers),
+        errorCode: "USE_LINKED_PROVIDER",
+        providers: result.providers,
+      });
+      return;
+    }
+
     if (result.kind === "blocked") {
       res.status(403).json({
         success: false,
@@ -577,7 +589,7 @@ export const signInAdmin = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    if (result.kind === "wrong_password") {
+    if (result.kind === "wrong_password" || result.kind === "use_linked_provider") {
       res.status(401).json({
         success: false,
         message: "Incorrect password. Please try again.",

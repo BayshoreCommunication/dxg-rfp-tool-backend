@@ -1,3 +1,5 @@
+import type { LinkedProvider } from "../linkedProviders";
+
 export type SafeAuthUser = {
   id: string;
   organizationId?: string;
@@ -24,6 +26,9 @@ export interface AuthAccountRepository {
     user: SafeAuthUser;
     passwordHash: string;
     isBlocked: boolean;
+    // Customer accounts only; see linkedProviders.ts.
+    passwordSet?: boolean;
+    linkedProviders?: LinkedProvider[];
   } | null>;
   findSafeById(id: string): Promise<SafeAuthUser | null>;
   createAdmin(input: {

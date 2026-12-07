@@ -117,6 +117,8 @@ export const createMongoInvitationAcceptance = (placeInTeam: TeamPlacement = pla
               ...(input.federatedIdentity ? { federatedIdentities: [{ ...input.federatedIdentity, linkedAt: input.now }] } : {}),
               ...(input.avatar ? { avatar: input.avatar } : {}),
               password: input.passwordHash,
+              // A Google or SSO accept stores a random hash: no password the person knows.
+              hasPassword: !(input.googleId || input.federatedIdentity),
               organizationId: invitation.organizationId,
               role: "customer",
               isBlocked: false,

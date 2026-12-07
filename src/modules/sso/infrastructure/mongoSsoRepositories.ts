@@ -135,6 +135,7 @@ export const createMongoFederatedAccounts = (randomPasswordHash: () => Promise<s
       name: person.name,
       email: person.email,
       password: await randomPasswordHash(),
+      hasPassword: false,
       isVerified: true,
       ...(person.avatar ? { avatar: person.avatar } : {}),
       federatedIdentities: [identityOf(person, new Date())],
@@ -152,7 +153,7 @@ export const createMongoFederatedAccounts = (randomPasswordHash: () => Promise<s
           { _id: new mongoose.Types.ObjectId() },
           {
             $setOnInsert: {
-              name: person.name, email: person.email, password: passwordHash, organizationId, role: "customer",
+              name: person.name, email: person.email, password: passwordHash, hasPassword: false, organizationId, role: "customer",
               isBlocked: false, isVerified: true, ...(person.avatar ? { avatar: person.avatar } : {}),
               federatedIdentities: [identityOf(person, new Date())],
             },

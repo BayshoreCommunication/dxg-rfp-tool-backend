@@ -384,3 +384,35 @@ test("discover: company SSO for a covered domain, password otherwise, never for 
   assert.deepEqual(await discover(undefined), { kind: "validation" });
   assert.deepEqual(asked, ["acme.test", "gmail.test"]);
 });
+
+test("discover: an account with no chosen password is sent to its provider; unknown emails look like password accounts", async () => {
+  const { createDiscoverSignInMethod } = require("../src/modules/sso/application/discoverSignInMethod");
+  const accounts = {
+    "google@gmail.test": { passwordSet: false, providers: ["google"] },
+    "ms@outlook.test": { passwordSet: false, providers: ["microsoft"] },
+    "both@gmail.test": { passwordSet: false, providers: ["google", "microsoft"] },
+    "legacy@gmail.test": { passwordSet: undefined, providers: ["google"] },
+    "chose@gmail.test": { passwordSet: true, providers: ["google"] },
+    "plain@gmail.test": { passwordSet: undefined, providers: [] },
+    "covered@acme.test": { passwordSet: false, providers: ["google"] },
+  };
+  const looked = [];
+  const discover = createDiscoverSignInMethod({
+    companySsoForDomain: async (domain) => domain === "acme.test",
+    passwordSignInFacts: async (email) => { looked.push(email); return accounts[email] ?? null; },
+  });
+  assert.deepEqual(await discover(" Google@GMAIL.test"), { kind: "found", method: "social", providers: ["google"] });
+  assert.deepEqual(await discover("ms@outlook.test"), { kind: "found", method: "social", providers: ["microsoft"] });
+  assert.deepEqual(await discover("both@gmail.test"), { kind: "found", method: "social", providers: ["google", "microsoft"] });
+  // An older account that may or may not have a password: keep the form, offer the provider.
+  assert.deepEqual(await discover("legacy@gmail.test"), { kind: "found", method: "password", providers: ["google"] });
+  // These answers are identical to each other: no way to tell a missing account from a password one.
+  const noAccount = await discover("nobody@gmail.test");
+  assert.deepEqual(noAccount, { kind: "found", method: "password" });
+  assert.deepEqual(await discover("chose@gmail.test"), noAccount);
+  assert.deepEqual(await discover("plain@gmail.test"), noAccount);
+  // Company SSO wins, and the account is not even read.
+  assert.deepEqual(await discover("covered@acme.test"), { kind: "found", method: "company" });
+  assert.equal(looked.includes("covered@acme.test"), false);
+  assert.equal(looked[0], "google@gmail.test");
+});

@@ -7,6 +7,7 @@ import { mongoSecurityAuditWriter } from "../auth/infrastructure/audit/mongoSecu
 import { authenticationSessions } from "../auth/composition";
 import { invitations } from "../invitations/composition";
 import { organizationBlockGate } from "../organizationBlock/organizationBlockGate";
+import { findPasswordSignInFacts } from "../auth/infrastructure/mongo/mongoAuthAccountRepository";
 import { createDiscoverSignInMethod } from "./application/discoverSignInMethod";
 import { createFederatedSignIn } from "./application/federatedSignIn";
 import { createManageSsoConnection } from "./application/manageSsoConnection";
@@ -123,7 +124,10 @@ export const federatedSignIn = createFederatedSignIn({
   }),
 });
 
-export const discoverSignInMethod = createDiscoverSignInMethod({ companySsoForDomain: mongoCompanySsoForDomain });
+export const discoverSignInMethod = createDiscoverSignInMethod({
+  companySsoForDomain: mongoCompanySsoForDomain,
+  passwordSignInFacts: findPasswordSignInFacts,
+});
 
 export const manageSsoConnection = createManageSsoConnection({
   connections: mongoSsoConnectionRepository,

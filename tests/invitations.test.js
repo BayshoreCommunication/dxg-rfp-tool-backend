@@ -185,7 +185,7 @@ const harness = (options = {}) => {
       async joinNewAccount(input) { return join(input, "9".repeat(24)); },
     },
     credentials: {
-      async findCredentials(email) { const account = accounts.get(email); return account ? { user: { id: account.id, name: "Existing", email }, passwordHash: `hash:${account.password}`, isBlocked: Boolean(account.blocked) } : null; },
+      async findCredentials(email) { const account = accounts.get(email); return account ? { user: { id: account.id, name: "Existing", email }, passwordHash: `hash:${account.password}`, isBlocked: Boolean(account.blocked), passwordSet: account.passwordSet, linkedProviders: account.linkedProviders } : null; },
       async emailExists(email) { return accounts.has(email); },
     },
     passwords: { async hash(value) { return `hash:${value}`; }, async verify(value, hash) { return hash === `hash:${value}`; } },
@@ -516,6 +516,24 @@ test("an account with no usable password accepts with Google; the Google email m
   const audit = h.audits.find((event) => event.action === "organization.invitation.accepted");
   assert.equal(audit.reason, "google_existing_account");
   assert.equal(audit.metadata.placedInTeam, true);
+});
+
+test("a password accept on a Google or Microsoft account points at the provider, never 'incorrect'", async () => {
+  const h = harness({
+    accounts: {
+      "g@example.com": { id: "7".repeat(24), password: "random", passwordSet: false, linkedProviders: ["google"] },
+      "old@example.com": { id: "8".repeat(24), password: "real", linkedProviders: ["microsoft"] },
+      "chose@example.com": { id: "9".repeat(24), password: "real", passwordSet: true, linkedProviders: ["google"] },
+    },
+  });
+  const tryAccept = async (email) => {
+    await h.service.create(admin, { email, role: "viewer", teamId: TEAM }, "c");
+    return h.service.acceptWithExistingAccount({ token: h.lastToken(), email, password: "guess" }, "c");
+  };
+  assert.deepEqual(await tryAccept("g@example.com"), { kind: "use_linked_provider", providers: ["google"] });
+  assert.deepEqual(await tryAccept("old@example.com"), { kind: "use_linked_provider", providers: ["microsoft"] });
+  assert.deepEqual(await tryAccept("chose@example.com"), { kind: "wrong_password" });
+  assert.deepEqual(h.joined, []);
 });
 
 test("a new invitee signs up with Google into the inviting organization; Google accounts elsewhere are refused", async () => {

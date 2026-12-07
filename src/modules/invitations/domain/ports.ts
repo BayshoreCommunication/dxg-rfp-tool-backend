@@ -1,3 +1,4 @@
+import type { LinkedProvider } from "../../auth/domain/linkedProviders";
 import type { InvitableRole, InvitationStatus } from "./invitationRules";
 
 export type DeliveryKind = "invite" | "resend" | "reminder";
@@ -110,7 +111,14 @@ export interface InvitationAcceptanceStore {
 }
 
 export interface InviteeCredentials {
-  findCredentials(email: string): Promise<{ user: { id: string; name: string; email: string }; passwordHash: string; isBlocked: boolean } | null>;
+  findCredentials(email: string): Promise<{
+    user: { id: string; name: string; email: string };
+    passwordHash: string;
+    isBlocked: boolean;
+    // See auth/domain/linkedProviders.ts.
+    passwordSet?: boolean;
+    linkedProviders?: LinkedProvider[];
+  } | null>;
   emailExists(email: string): Promise<boolean>;
 }
 

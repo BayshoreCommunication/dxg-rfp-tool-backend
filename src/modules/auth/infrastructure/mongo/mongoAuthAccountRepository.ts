@@ -4,6 +4,7 @@ import type {
   AuthAccountRepository,
   SafeAuthUser,
 } from "../../domain/ports/authAccountPorts";
+import { linkedProvidersOf, passwordSetOf, type PasswordSignInFacts } from "../../domain/linkedProviders";
 import { requireDefaultOrganizationId } from "./defaultOrganization";
 import { createCustomerWithOrganization } from "./customerOrganization";
 import OrganizationMembership from "../../../../../modal/organizationMembershipModel";
@@ -43,13 +44,14 @@ export const mongoAuthAccountRepository: AuthAccountRepository = {
       phone: input.phone,
       company: input.company,
       password: input.passwordHash,
+      hasPassword: true,
     });
     return toSafeUser(user);
   },
   async replacePassword(email, passwordHash) {
     const result = await User.updateOne(
       { email },
-      { $set: { password: passwordHash, updatedAt: new Date() } },
+      { $set: { password: passwordHash, hasPassword: true, updatedAt: new Date() } },
       { runValidators: true },
     );
     return result.matchedCount > 0;
@@ -61,6 +63,8 @@ export const mongoAuthAccountRepository: AuthAccountRepository = {
       user: toSafeUser(user),
       passwordHash: user.password,
       isBlocked: Boolean(user.isBlocked),
+      passwordSet: passwordSetOf(user.hasPassword),
+      linkedProviders: linkedProvidersOf(user),
     };
   },
   async findSafeById(id) {
@@ -79,6 +83,7 @@ export const mongoAuthAccountRepository: AuthAccountRepository = {
           email: input.email,
           phone: input.phone,
           password: input.passwordHash,
+          hasPassword: true,
           role: "admin",
           isBlocked: false,
         },
@@ -93,4 +98,13 @@ export const mongoAuthAccountRepository: AuthAccountRepository = {
     );
     return toSafeUser(user);
   },
+};
+
+/* For the sign-in page's email step: whether the account chose a password and which providers
+   it is linked to. Reads no password hash. null when there is no customer account. */
+export const findPasswordSignInFacts = async (email: string): Promise<PasswordSignInFacts | null> => {
+  const user = await User.findOne({ email, role: "customer" })
+    .select("hasPassword googleId federatedIdentities.provider")
+    .lean<{ hasPassword?: boolean; googleId?: string; federatedIdentities?: Array<{ provider?: string }> } | null>();
+  return user ? { passwordSet: passwordSetOf(user.hasPassword), providers: linkedProvidersOf(user) } : null;
 };

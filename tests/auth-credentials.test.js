@@ -46,6 +46,49 @@ test("credential login verifies password before issuing a token", async () => {
   assert.equal(tokens, 0);
 });
 
+test("a failed password on an account with no chosen password points at its provider, never 'incorrect'", async () => {
+  let credentials;
+  const audited = [];
+  const login = createAuthenticateCredentials({
+    accounts: { async findCredentials() { return credentials; } },
+    passwords: { async verify() { return false; } },
+    tokens: { issue() { throw new Error("must not issue"); } },
+    audit: { async append(event) { audited.push(event.reason); } },
+  });
+  const attempt = (mode = "customer") => login({ email: "user@example.com", password: "guess" }, mode);
+  const withOrg = (overrides) => credentialUser({ user: { id: "u1", organizationId: "o1", name: "U", email: "user@example.com", role: "customer" }, ...overrides });
+
+  credentials = withOrg({ passwordSet: false, linkedProviders: ["google"] });
+  assert.deepEqual(await attempt(), { kind: "use_linked_provider", providers: ["google"] });
+  credentials = withOrg({ passwordSet: false, linkedProviders: [] });
+  assert.deepEqual(await attempt(), { kind: "use_linked_provider", providers: [] });
+  // Older account, unknown whether a password was ever chosen, linked to Microsoft.
+  credentials = withOrg({ passwordSet: undefined, linkedProviders: ["microsoft"] });
+  assert.deepEqual(await attempt(), { kind: "use_linked_provider", providers: ["microsoft"] });
+  // Someone who chose a password and mistyped it still hears it was wrong.
+  credentials = withOrg({ passwordSet: true, linkedProviders: ["google"] });
+  assert.deepEqual(await attempt(), { kind: "wrong_password" });
+  credentials = withOrg({});
+  assert.deepEqual(await attempt(), { kind: "wrong_password" });
+  // Admin sign-in is unchanged.
+  credentials = withOrg({ passwordSet: false, linkedProviders: ["google"] });
+  assert.deepEqual(await attempt("admin"), { kind: "wrong_password" });
+  // Every one of these is still audited as a failed password.
+  assert.deepEqual(audited, Array(6).fill("wrong_password"));
+});
+
+test("the provider message never calls the password incorrect and names the provider", () => {
+  const { linkedProviderMessage, linkedProvidersOf, shouldUseLinkedProvider } = require("../src/modules/auth/domain/linkedProviders");
+  for (const providers of [["google"], ["microsoft"], ["google", "microsoft"], []]) {
+    assert.doesNotMatch(linkedProviderMessage(providers), /incorrect/i);
+  }
+  assert.match(linkedProviderMessage(["google"]), /Continue with Google/);
+  assert.match(linkedProviderMessage(["google", "microsoft"]), /Google or Microsoft/);
+  assert.deepEqual(linkedProvidersOf({ googleId: "g1", federatedIdentities: [{ provider: "company_oidc" }, { provider: "microsoft" }] }), ["google", "microsoft"]);
+  assert.deepEqual(linkedProvidersOf({ googleId: "", federatedIdentities: null }), []);
+  assert.equal(shouldUseLinkedProvider({ passwordSet: undefined, providers: [] }), false);
+});
+
 test("admin login enforces role and block state after password verification", async () => {
   let credentials = credentialUser();
   const login = createAuthenticateCredentials({
