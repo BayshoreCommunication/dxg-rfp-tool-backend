@@ -32,6 +32,7 @@ export default tseslint.config(
       "routes/supportAccessRoute.ts",
       "controller/adminOrganizationPlansController.ts",
       "routes/adminOrganizationPlansRoute.ts",
+      "routes/adminOrganizationUsageRoute.ts",
       "controller/adminOrganizationContentController.ts",
       "routes/adminOrganizationContentRoute.ts",
       "controller/adminOrganizationMembersController.ts",

@@ -586,6 +586,7 @@ export class OpenAiAssistantProvider
         // possibly billable provider call begins.
         attempt = await ledger.begin({
           organizationMongoId: options.context.organizationMongoId,
+          actorUserMongoId: options.context.actorUserMongoId,
           assistantMessageId: options.assistantMessageId,
           provider: "openai",
           model: configured.config.model,

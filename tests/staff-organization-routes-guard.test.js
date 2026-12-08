@@ -69,6 +69,7 @@ const EXPECTED = [
   "GET /api/v1/admin/organizations/:organizationId/teams/:teamId                           routes/adminOrganizationTeamsRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/templates                               routes/adminOrganizationContentRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/templates/:templateId                   routes/adminOrganizationContentRoute.ts",
+  "GET /api/v1/admin/organizations/:organizationId/usage                                   routes/adminOrganizationUsageRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/vendors                                 routes/adminOrganizationContentRoute.ts",
   "POST /api/v1/admin/organizations/:organizationId/block                                  routes/adminOrganizationBlockRoute.ts",
   "POST /api/v1/admin/organizations/:organizationId/reactivate                             routes/adminOrganizationBlockRoute.ts",
@@ -103,7 +104,7 @@ test("under /admin/organizations/:organizationId the only routes that are not a 
 
   const staff = all.filter((route) => STAFF_ORGANIZATION.test(route.path));
   const listed = staff.map((route) => `${route.method} ${route.path} ${route.file}`).sort();
-  assert.equal(staff.length, 13, `expected the 13 staff organization routes, found ${staff.length}:\n${listed.join("\n")}`);
+  assert.equal(staff.length, 14, `expected the 14 staff organization routes, found ${staff.length}:\n${listed.join("\n")}`);
   assert.deepEqual(listed, [...EXPECTED].sort());
   // The rule itself, stated on what was found and not on the list above.
   const writes = staff.filter((route) => route.method !== "GET").map((route) => `${route.method} ${route.path}`).sort();
@@ -111,7 +112,7 @@ test("under /admin/organizations/:organizationId the only routes that are not a 
     "POST /api/v1/admin/organizations/:organizationId/block",
     "POST /api/v1/admin/organizations/:organizationId/reactivate",
   ]);
-  assert.equal(staff.filter((route) => route.method === "GET").length, 11);
+  assert.equal(staff.filter((route) => route.method === "GET").length, 12);
   // None of the removed routes is registered, under any mount.
   const everything = new Set(all.map((route) => `${route.method} ${route.path}`));
   assert.equal(REMOVED.length, 12);
