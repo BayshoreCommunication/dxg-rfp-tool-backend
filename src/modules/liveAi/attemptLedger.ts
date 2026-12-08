@@ -10,7 +10,13 @@ export type ProviderAttemptContext = {
   runType: "proposal_context" | "proposal_draft" | "conversation_chat" | "vendor_response_analyze" | "platform_assistant" | "vendor_requirement_facts";
   runId: string;
   organizationId: string;
+  /** Mongo id of the member whose action started the run; null for system jobs. Recorded for usage reporting. */
+  actorUserMongoId?: string | null;
 };
+
+const MONGO_ID = /^[0-9a-f]{24}$/;
+const actorOf = (ctx: ProviderAttemptContext): string | null =>
+  ctx.actorUserMongoId && MONGO_ID.test(ctx.actorUserMongoId) ? ctx.actorUserMongoId : null;
 
 export type ProviderAttempt = { id: string; fingerprint: string; idempotencyKey: string; attemptNumber: number };
 
@@ -47,8 +53,8 @@ export const beginProviderAttempt = async (
     // broad/recovery generation when the provider honors idempotency keys.
     const idempotencyKey = `${ctx.runType}:${ctx.runId}:${call.idempotencyPhase ?? call.operation}`;
     await c.query(
-      "INSERT INTO rfpilot.ai_provider_attempts(id,organization_id,run_type,run_id,attempt_number,attempt_fingerprint,state,provider,model,operation) VALUES($1,$2,$3,$4,$5,$6,'pending_call',$7,$8,$9)",
-      [id, ctx.organizationId, ctx.runType, ctx.runId, attemptNumber, fingerprint, call.provider, call.model, call.operation],
+      "INSERT INTO rfpilot.ai_provider_attempts(id,organization_id,run_type,run_id,attempt_number,attempt_fingerprint,state,provider,model,operation,requested_by_external_user_id) VALUES($1,$2,$3,$4,$5,$6,'pending_call',$7,$8,$9,$10)",
+      [id, ctx.organizationId, ctx.runType, ctx.runId, attemptNumber, fingerprint, call.provider, call.model, call.operation, actorOf(ctx)],
     );
     return { id, fingerprint, idempotencyKey, attemptNumber };
   });

@@ -227,7 +227,7 @@ export const proposalDraftRepository = {
         knowledgeEvidence = [];
       }
     }
-    const live = meta.provider === "openai" ? await liveProposalDraft(proposal, { runType: "proposal_draft", runId: meta.id, organizationId: meta.organization_id }, sectionScope, knowledgeEvidence) : null;
+    const live = meta.provider === "openai" ? await liveProposalDraft(proposal, { runType: "proposal_draft", runId: meta.id, organizationId: meta.organization_id, actorUserMongoId: meta.actor_external_user_id }, sectionScope, knowledgeEvidence) : null;
     const generated = live?.draft ?? deterministicProposalDraft(proposal);
     // A scoped regeneration persists only the requested section; gaps are kept
     // when they reference the scoped section or the run produced no content.

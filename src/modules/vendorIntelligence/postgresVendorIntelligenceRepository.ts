@@ -371,7 +371,7 @@ export const vendorIntelligenceRepository = {
       requirements: loaded.requirements,
       evidence: loaded.evidence,
       provider: openAiVendorFactMappingProvider,
-      ledger: { runType: "vendor_requirement_facts", runId: input.runId, organizationId: loaded.organizationId },
+      ledger: { runType: "vendor_requirement_facts", runId: input.runId, organizationId: loaded.organizationId, actorUserMongoId: loaded.run.actor_external_user_id },
       onProgress: input.onProgress,
     });
     await input.onProgress?.(95, "persisting_vendor_intelligence");

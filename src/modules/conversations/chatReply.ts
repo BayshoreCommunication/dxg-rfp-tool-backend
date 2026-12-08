@@ -98,7 +98,7 @@ export const buildChatReply = async (
           status: String(s.status ?? "unknown"),
         })),
         openQuestions: conversation.questions.filter((q: { status: string }) => q.status === "open").map((q: { prompt: string }) => q.prompt),
-      }, organizationId ? { runType: "conversation_chat", runId: generationId, organizationId } : undefined);
+      }, organizationId ? { runType: "conversation_chat", runId: generationId, organizationId, actorUserMongoId: ctx.actorUserMongoId } : undefined);
       reply = live.reply;
       actions = live.actions;
     }

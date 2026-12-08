@@ -18,6 +18,8 @@ const PLATFORM_READ_TABLES = [
 ];
 // Global configuration rows (organization_id NULL) every organization reads; only migrations write them.
 const GLOBAL_READ_TABLES = ['ai_kill_switches', 'ai_provider_policies'];
+// Usage rates (migration 066): tenants read platform rows and their own, and write none.
+const RATE_TABLES = ['ai_model_prices', 'credit_rules'];
 
 const TENANT = '(organization_id = rfpilot.current_organization_id())';
 const TENANT_OR_GLOBAL = '((organization_id IS NULL) OR (organization_id = rfpilot.current_organization_id()))';
@@ -106,10 +108,11 @@ test('every policy is the tenant policy, the platform corpus read, or a global c
     if (p.cmd === 'SELECT' && p.qual === PLATFORM && p.check === null && PLATFORM_READ_TABLES.includes(p.table)) return false;
     // Global rows are readable; writes stay with the tenant's own rows (migration 065).
     if (p.cmd === 'ALL' && p.qual === TENANT_OR_GLOBAL && p.check === TENANT && GLOBAL_READ_TABLES.includes(p.table)) return false;
+    if (p.cmd === 'SELECT' && p.qual === TENANT_OR_GLOBAL && p.check === null && RATE_TABLES.includes(p.table)) return false;
     return true;
   });
   assert.deepEqual(unexpected, [], 'a policy outside the approved shapes widens what a tenant can read or write');
-  const covered = new Set(policies.filter((p) => p.cmd === 'ALL').map((p) => p.table));
+  const covered = new Set(policies.filter((p) => p.cmd === 'ALL' || (p.cmd === 'SELECT' && RATE_TABLES.includes(p.table))).map((p) => p.table));
   assert.deepEqual(tenantTables.filter((t) => !covered.has(t)), [], 'every tenant table has a tenant policy');
   assert.deepEqual(policies.filter((p) => p.qual === PLATFORM).map((p) => p.table).sort(), [...PLATFORM_READ_TABLES].sort());
 });
@@ -124,7 +127,7 @@ test('a tenant sees no row of another organization in any table', async () => {
       const present = Number((await postgresPool().query(`SELECT count(*) FROM rfpilot."${table}" WHERE ${foreignRows(self.organizationId)}`)).rows[0].count);
       if (!present) continue;
       if (self === a) exercised++;
-      const allowed = GLOBAL_READ_TABLES.includes(table) ? ' AND organization_id IS NOT NULL' : '';
+      const allowed = GLOBAL_READ_TABLES.includes(table) || RATE_TABLES.includes(table) ? ' AND organization_id IS NOT NULL' : '';
       const visible = await asTenant(self, async (c) =>
         Number((await c.query(`SELECT count(*) FROM rfpilot."${table}" WHERE ${foreignRows(self.organizationId)}${allowed}`)).rows[0].count));
       if (visible) leaks[`${table} (as ${self === a ? 'A' : 'B'})`] = visible;
