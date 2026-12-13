@@ -89,8 +89,8 @@ test("AC: staff see each customer organization's plan and RFPs created against t
   // No stored plan or counter reads as the free trial with nothing used.
   assert.deepEqual({ plan: beta.plan, proposals: beta.proposals }, { plan: "free_trial", proposals: { created: 0, limit: 2, remaining: 2, canCreate: true } });
   assert.deepEqual(result.plans, [
-    { id: "free_trial", proposalLimit: 2, features: { vendorResponses: false, proposalIntelligence: false } },
-    { id: "full_access", proposalLimit: null, features: { vendorResponses: true, proposalIntelligence: true } },
+    { id: "free_trial", name: "Free trial", proposalLimit: 2, features: { vendorResponses: false, proposalIntelligence: false } },
+    { id: "full_access", name: "Full access", proposalLimit: null, features: { vendorResponses: true, proposalIntelligence: true } },
   ]);
   assert.deepEqual(result.pagination, { page: 1, perPage: 20, total: 3, totalPages: 1, hasNextPage: false, hasPrevPage: false });
 
