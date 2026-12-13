@@ -3,6 +3,8 @@ import Proposal from "../../../../../modal/proposalsModel";
 import type { ProposalWriteRepository } from "../../domain/ports/proposalWriteRepository";
 import { tenantFilter } from "../../../shared/tenancy/tenantContext";
 import { claimProposalSlot } from "../../../entitlements/infrastructure/mongoOrganizationEntitlements";
+import { postgresEnabled } from "../../../../../config/postgres";
+import { recordProposalCreated } from "../../../usageMetering/usageLedger";
 import { assertEditUpdateIsSafe, withoutTenancyFields } from "../../domain/proposalFieldOwnership";
 import type { RfpAction } from "../../../identity/domain/rfpAccessPolicy";
 import {
@@ -21,6 +23,22 @@ const explainMiss = (actorUserId: string, proposalId: string, action: RfpAction)
 
 const DETAIL_PROPOSAL_SELECT = "-__v";
 
+// Usage reporting for subscriptions. The proposal is already saved, so a failure here must not fail
+// the create: the usage backfill (scripts/backfillUsageEvents.ts) records any proposal missed.
+const recordProposalUsage = async (organizationMongoId: string, proposalMongoId: string, ownerUserId: string, createdAt: unknown) => {
+  if (!postgresEnabled()) return;
+  try {
+    await recordProposalCreated({
+      organizationMongoId,
+      proposalMongoId,
+      memberUserMongoId: ownerUserId,
+      createdAt: createdAt instanceof Date ? createdAt : new Date(),
+    });
+  } catch (failure) {
+    console.error("Usage recording error: a created proposal was not recorded:", failure instanceof Error ? failure.message : failure);
+  }
+};
+
 export const mongoProposalWriteRepository: ProposalWriteRepository = {
   // The only place a proposal row is inserted (new, copy and from a template, ORG-604). The plan's
   // slot is taken and the row inserted in one transaction (ORG-601): a create at the limit throws
@@ -37,7 +55,9 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
         await document.save({ session });
         return document;
       });
-      return created.toObject();
+      const row = created.toObject();
+      await recordProposalUsage(String(tenant.organizationId), String(row._id), ownerUserId, row.createdAt);
+      return row;
     } finally {
       await session.endSession();
     }

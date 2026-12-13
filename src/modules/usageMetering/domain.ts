@@ -33,10 +33,14 @@ export type MeteredRun = {
 };
 
 export type CreditRule = {
+  /** The stored rule's id, recorded on each usage event it priced. */
+  id?: string;
   organizationScoped: boolean;
   feature: UsageFeature;
   unit: "run" | "thousand_tokens";
   credits: number;
+  /** Credits held before a call of a token-priced feature, whose tokens are not yet known. */
+  reserveCredits?: number;
   effectiveFrom: Date;
 };
 
@@ -180,6 +184,36 @@ export const summarizeUsage = (input: {
     unpricedModels: [...unpriced].sort(),
     unsettledAttempts,
   };
+};
+
+/** The calendar month (UTC) a usage event counts in, as its first day. Billing periods that follow
+    the Stripe subscription replace calendar months in phase 3. */
+export const periodStartOf = (at: Date): string => `${at.toISOString().slice(0, 7)}-01`;
+
+/** Credits to hold before one provider call: a per-run feature holds its price unless the run has
+    already been charged, a token-priced feature holds the rule's estimate. */
+export const creditsToHold = (rule: CreditRule | null, runAlreadyCharged: boolean): number => {
+  if (!rule) return 0;
+  if (rule.unit === "run") return runAlreadyCharged ? 0 : Math.ceil(rule.credits);
+  return Math.max(0, Math.ceil(rule.reserveCredits ?? 0));
+};
+
+/** Credits one succeeded attempt adds to its run. Runs are charged in whole credits (creditsFor), so
+    each attempt adds the difference between the run charged with and without it: the attempts of a
+    run, recorded in any order, add up to exactly what the run costs. */
+export const attemptCredits = (input: {
+  rule: CreditRule | null;
+  firstSucceededAt: Date;
+  chargedTokens: number;
+  attemptTokens: number;
+  runAlreadyCharged: boolean;
+}): number => {
+  const charge = (tokens: number, succeeded: boolean) => creditsFor({
+    succeededAt: succeeded ? input.firstSucceededAt : null,
+    succeededInputTokens: tokens,
+    succeededOutputTokens: 0,
+  } as MeteredRun, input.rule);
+  return Math.max(0, charge(input.chargedTokens + input.attemptTokens, true) - charge(input.chargedTokens, input.runAlreadyCharged));
 };
 
 export class UsageMeteringError extends Error {

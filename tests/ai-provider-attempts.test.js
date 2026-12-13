@@ -28,7 +28,10 @@ test("live provider commits a ledger attempt before invocation and uses a stable
   assert.ok(ledger.includes("state='orphaned'"), "stale pending attempts must be marked orphaned");
   assert.match(ledger, /call\.idempotencyPhase \?\? call\.operation/, "provider idempotency must be stable across worker retries");
   assert.match(ledger, /attemptNumber/, "each retry must still receive its own auditable attempt row");
-  const lockIndex = ledger.indexOf("pg_advisory_xact_lock");
+  // The run lock is shared with usage charging (usageMetering/usageLedger.ts lockAiRun).
+  const lockIndex = ledger.indexOf("await lockRun(c, ctx)");
   const countIndex = ledger.indexOf("SELECT count(*)::int n");
   assert.ok(lockIndex > -1 && lockIndex < countIndex, "concurrent calls must serialize attempt-number allocation before counting");
+  const usageLedger = fs.readFileSync(path.join(root, "src/modules/usageMetering/usageLedger.ts"), "utf8");
+  assert.match(usageLedger, /lockAiRun[\s\S]*?pg_advisory_xact_lock\(hashtext\(\$1\),hashtext\(\$2\)\)/);
 });

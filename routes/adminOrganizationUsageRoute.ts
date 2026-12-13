@@ -7,8 +7,10 @@ import { organizationUsage as defaultUsage, type createOrganizationUsage } from 
 import { UsageMeteringError } from "../src/modules/usageMetering/domain";
 
 // Mounted at /api/v1. RFPilot staff read one customer organization's AI usage (credits, runs,
-// tokens and provider cost by feature, member and month). Query: from, to as YYYY-MM-DD,
-// inclusive; both default to the current month.
+// tokens and provider cost by feature, member and month, recorded monthly totals, credits held now
+// and active seats). Query: from, to as YYYY-MM-DD, inclusive; both default to the current month.
+// Read-only: staff organization routes are reads apart from block and reactivate (owner decision
+// 2026-11-24), so staff credit adjustments have no route until the owner approves one.
 const staffFrom = (req: AuthRequest): PlanStaff => {
   const user = req.user;
   if (!user?.userId || !user.organizationId) throw new UsageMeteringError("AUTHENTICATION_REQUIRED", "Authentication required.", 401);
