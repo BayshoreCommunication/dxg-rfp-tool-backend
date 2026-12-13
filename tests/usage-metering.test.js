@@ -11,6 +11,9 @@ const {
   summarizeUsage,
   usageWindow,
   UsageMeteringError,
+  periodStartOf,
+  creditsToHold,
+  attemptCredits,
 } = require("../src/modules/usageMetering/domain");
 const { createOrganizationUsage } = require("../src/modules/usageMetering/application");
 
@@ -166,11 +169,20 @@ const staff = { adminId: "s", organizationId: "o", role: "admin", accountType: "
 const fakeRepo = (seen) => ({
   load: async (input) => {
     seen.push(input);
-    return { runs: [run(), run({ runId: "x", actorUserMongoId: BOB }), run({ runId: "y", actorUserMongoId: null })], rules: [rule()], prices: [price] };
+    return {
+      runs: [run(), run({ runId: "x", actorUserMongoId: BOB }), run({ runId: "y", actorUserMongoId: null })], rules: [rule()], prices: [price],
+      balances: [{ period: "2026-12", proposalsCreated: 2, creditsConsumed: 30, creditsAdjusted: -5 }],
+      reservedCredits: 10,
+    };
+  },
+  adjust: async (input) => {
+    seen.push(input);
+    return !seen.some((other) => other !== input && other.idempotencyKey === input.idempotencyKey);
   },
 });
 const fakeMembers = (exists = true) => ({
   exists: async () => exists,
+  activeSeats: async () => 4,
   namesOf: async (_org, ids) => new Map(ids.filter((id) => id === ALICE).map((id) => [id, { name: "Alice", email: "alice@example.test" }])),
 });
 
@@ -185,6 +197,8 @@ test("staff get an organization's usage with member names; unknown and system me
   assert.deepEqual([alice.name, alice.email], ["Alice", "alice@example.test"]);
   assert.equal(result.byMember.find((m) => m.actorUserMongoId === BOB).name, null);
   assert.equal(result.byMember.find((m) => m.actorUserMongoId === null).name, null);
+  assert.deepEqual(result.balances, [{ period: "2026-12", proposalsCreated: 2, creditsConsumed: 30, creditsAdjusted: -5 }]);
+  assert.deepEqual(result.current, { reservedCredits: 10, activeSeats: 4 });
 });
 
 test("only staff accounts read usage, for a valid and existing organization", async () => {
@@ -214,7 +228,7 @@ test("migration 066 records the acting member and keeps rates append-only under 
 
 test("every live AI call site passes the acting member to the attempt ledger", () => {
   const ledger = fs.readFileSync(path.join(root, "src/modules/liveAi/attemptLedger.ts"), "utf8");
-  assert.match(ledger, /requested_by_external_user_id\) VALUES/);
+  assert.match(ledger, /requested_by_external_user_id,reserved_credits\) VALUES/);
   const sites = {
     "src/modules/proposalContext/postgresProposalContextRepository.ts": /actorUserMongoId:run\.actor_external_user_id/g,
     "src/modules/proposalDraft/postgresProposalDraftRepository.ts": /actorUserMongoId: meta\.actor_external_user_id/g,
@@ -251,4 +265,110 @@ test("per-model rows fold into one run whose member started its first attempt", 
   assert.equal(runs[0].succeededInputTokens, 100);
   assert.equal(runs[0].startedAt.toISOString(), "2026-12-03T10:00:00.000Z");
   assert.deepEqual(runs[0].parts.map((p) => p.model), ["m1", "m2"]);
+});
+
+const STAFF_ID = "dddddddddddddddddddddddd";
+
+test("usage counts in the calendar month (UTC) it happened in", () => {
+  assert.equal(periodStartOf(at("2026-12-31T23:59:59Z")), "2026-12-01");
+  assert.equal(periodStartOf(at("2027-01-01T00:00:00Z")), "2027-01-01");
+});
+
+test("a call holds its run price, nothing once the run is charged, and a token feature's estimate", () => {
+  assert.equal(creditsToHold(rule(), false), 10);
+  assert.equal(creditsToHold(rule(), true), 0);
+  assert.equal(creditsToHold(rule({ unit: "thousand_tokens", credits: 1 }), false), 0);
+  assert.equal(creditsToHold(rule({ unit: "thousand_tokens", credits: 1, reserveCredits: 25 }), true), 25);
+  assert.equal(creditsToHold(null, false), 0);
+});
+
+test("attempts of a run add up to exactly what the run costs, in any order", () => {
+  const first = at("2026-12-03T10:00:05Z");
+  const perRun = rule();
+  assert.equal(attemptCredits({ rule: perRun, firstSucceededAt: first, chargedTokens: 0, attemptTokens: 900, runAlreadyCharged: false }), 10);
+  assert.equal(attemptCredits({ rule: perRun, firstSucceededAt: first, chargedTokens: 900, attemptTokens: 900, runAlreadyCharged: true }), 0);
+  const perToken = rule({ unit: "thousand_tokens", credits: 1 });
+  const tokens = [700, 700, 700];
+  for (const order of [[0, 1, 2], [2, 0, 1]]) {
+    let charged = 0;
+    let total = 0;
+    for (const i of order) {
+      total += attemptCredits({ rule: perToken, firstSucceededAt: first, chargedTokens: charged, attemptTokens: tokens[i], runAlreadyCharged: charged > 0 });
+      charged += tokens[i];
+    }
+    assert.equal(total, creditsFor(run({ succeededInputTokens: 2100, succeededOutputTokens: 0 }), perToken));
+    assert.equal(total, 3);
+  }
+  assert.equal(attemptCredits({ rule: null, firstSucceededAt: first, chargedTokens: 0, attemptTokens: 900, runAlreadyCharged: false }), 0);
+});
+
+test("staff record a credit adjustment once per key, with a reason", async () => {
+  const seen = [];
+  const usage = createOrganizationUsage(fakeRepo(seen), fakeMembers());
+  const owner = { ...staff, adminId: STAFF_ID };
+  const now = at("2026-12-08T12:00:00Z");
+  const first = await usage.adjust(owner, ORG, { credits: -500, note: " Refund for a failed import ", idempotencyKey: "adj-12345678" }, now);
+  assert.deepEqual(first, { recorded: true, credits: -500, period: "2026-12" });
+  assert.deepEqual(seen[0], { organizationMongoId: ORG, credits: -500, note: "Refund for a failed import", staffUserMongoId: STAFF_ID, idempotencyKey: "adj-12345678", at: now });
+  assert.equal((await usage.adjust(owner, ORG, { credits: -500, note: "Refund for a failed import", idempotencyKey: "adj-12345678" }, now)).recorded, false);
+});
+
+test("only staff adjust credits, by a whole non-zero amount with a reason and a key", async () => {
+  const usage = createOrganizationUsage(fakeRepo([]), fakeMembers());
+  const owner = { ...staff, adminId: STAFF_ID };
+  const ok = { credits: 100, note: "Goodwill", idempotencyKey: "adj-12345678" };
+  await assert.rejects(usage.adjust({ ...owner, accountType: "user" }, ORG, ok), (e) => e.status === 403);
+  await assert.rejects(usage.adjust({ ...owner, adminId: "not-a-mongo-id" }, ORG, ok), (e) => e.status === 403);
+  await assert.rejects(usage.adjust(owner, "bad", ok), (e) => e.code === "INVALID_ORGANIZATION_ID");
+  for (const credits of [0, 1.5, "100", 1_000_001, -1_000_001, undefined]) {
+    await assert.rejects(usage.adjust(owner, ORG, { ...ok, credits }), (e) => e.code === "INVALID_ADJUSTMENT", String(credits));
+  }
+  for (const note of [undefined, "  ", "ab", "x".repeat(501)]) {
+    await assert.rejects(usage.adjust(owner, ORG, { ...ok, note }), (e) => e.code === "INVALID_ADJUSTMENT_NOTE");
+  }
+  for (const idempotencyKey of [undefined, "short", "has space in it", "x".repeat(101)]) {
+    await assert.rejects(usage.adjust(owner, ORG, { ...ok, idempotencyKey }), (e) => e.code === "INVALID_IDEMPOTENCY_KEY");
+  }
+  await assert.rejects(createOrganizationUsage(fakeRepo([]), fakeMembers(false)).adjust(owner, ORG, ok), (e) => e.status === 404);
+});
+
+test("migration 067 keeps usage events append-only and unique per source under tenant RLS", () => {
+  const up = fs.readFileSync(path.join(root, "migrations/postgres/067_usage_events.up.sql"), "utf8");
+  for (const value of [
+    "CREATE TABLE rfpilot.usage_events",
+    "UNIQUE (source_ref)",
+    "ADD COLUMN charged_credits",
+    "BEFORE UPDATE OR DELETE ON rfpilot.usage_events",
+    "CREATE TABLE rfpilot.usage_balances",
+    "ALTER TABLE rfpilot.usage_events FORCE ROW LEVEL SECURITY",
+    "ALTER TABLE rfpilot.usage_balances FORCE ROW LEVEL SECURITY",
+    "ADD COLUMN reserved_credits",
+    "ADD COLUMN reserve_credits",
+  ]) assert.ok(up.includes(value), value);
+  assert.ok(!/actor_external_user_id\s+varchar/.test(up), "usage stays with the organization in tenant moves");
+  const down = fs.readFileSync(path.join(root, "migrations/postgres/067_usage_events.down.sql"), "utf8");
+  assert.ok(down.includes("DROP TABLE IF EXISTS rfpilot.usage_events"));
+  const move = fs.readFileSync(path.join(root, "src/modules/tenancy/postgresTenantMove.ts"), "utf8");
+  assert.ok(move.includes('"usage_events", "usage_balances"'));
+});
+
+test("the attempt ledger holds credits on start, commits the outcome first, then charges a success under the run lock", () => {
+  const ledger = fs.readFileSync(path.join(root, "src/modules/liveAi/attemptLedger.ts"), "utf8");
+  const complete = ledger.slice(ledger.indexOf("export const completeProviderAttempt"));
+  assert.ok(ledger.includes("creditsToReserve(c,"));
+  const update = complete.indexOf("UPDATE rfpilot.ai_provider_attempts");
+  const charge = complete.indexOf("recordAiAttemptUsage(c,");
+  assert.ok(update > 0 && charge > update);
+  assert.equal(complete.slice(0, update).includes("lockRun"), false, "the outcome commits without waiting on the run lock");
+  assert.equal((complete.match(/withPostgresTransaction/g) ?? []).length, 2, "usage is charged in its own transaction");
+  const usage = complete.slice(complete.indexOf("try {"));
+  assert.ok(usage.indexOf("await lockRun(c, ctx)") < usage.indexOf("recordAiAttemptUsage(c,"));
+  assert.ok(usage.includes("catch (failure)"), "a usage failure never fails the call");
+});
+
+test("a created proposal is recorded as usage without failing the create", () => {
+  const repo = fs.readFileSync(path.join(root, "src/modules/proposals/infrastructure/mongo/mongoProposalWriteRepository.ts"), "utf8");
+  assert.ok(repo.includes("await recordProposalUsage("));
+  const helper = repo.slice(repo.indexOf("const recordProposalUsage"), repo.indexOf("export const mongoProposalWriteRepository"));
+  assert.ok(helper.includes("try {") && helper.includes("catch (failure)"));
 });

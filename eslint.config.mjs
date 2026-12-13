@@ -75,6 +75,7 @@ export default tseslint.config(
       "scripts/migratePostgres.ts",
       "scripts/markPlatformOrganization.ts",
       "scripts/backfillPostgresProposalReferences.ts",
+      "scripts/backfillUsageEvents.ts",
       "scripts/backfillIdentityProjections.ts",
       "scripts/backfillVendorSubmissionVersions.ts",
       "scripts/backfillProposalLifecycle.ts",

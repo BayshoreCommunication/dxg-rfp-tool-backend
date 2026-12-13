@@ -1,19 +1,37 @@
-import { withPostgresTransaction } from "../../../config/postgres";
 import {
   USAGE_FEATURES,
-  UsageMeteringError,
   type CreditRule,
   type MeteredRun,
   type ModelPrice,
   type UsageFeature,
 } from "./domain";
+import { loadBalances, recordUsageEvent, reservedCredits, withOrganizationTenant, type UsageBalance } from "./usageLedger";
 
-export type UsageData = { runs: MeteredRun[]; rules: CreditRule[]; prices: ModelPrice[] };
+export type UsageData = {
+  runs: MeteredRun[];
+  rules: CreditRule[];
+  prices: ModelPrice[];
+  /** Recorded totals for each month in the window (usage_balances). */
+  balances: UsageBalance[];
+  /** Credits held right now by AI calls in flight. */
+  reservedCredits: number;
+};
+
+export type StaffAdjustment = {
+  organizationMongoId: string;
+  credits: number;
+  note: string;
+  staffUserMongoId: string;
+  idempotencyKey: string;
+  at: Date;
+};
 
 export interface UsageRepository {
   /** AI runs started in [from, to) for one organization, with the credit rules and model prices
       that apply to it. The organization is set as the tenant, so RLS limits every read to it. */
   load(input: { organizationMongoId: string; from: Date; to: Date }): Promise<UsageData>;
+  /** Records a staff credit adjustment once per idempotency key; false when already recorded. */
+  adjust(input: StaffAdjustment): Promise<boolean>;
 }
 
 const num = (value: unknown): number => {
@@ -60,16 +78,21 @@ export const runsFromParts = (rows: PartRow[]): MeteredRun[] => {
 };
 
 export const postgresUsageRepository: UsageRepository = {
+  adjust: (input) =>
+    withOrganizationTenant(input.organizationMongoId, (c, organizationId) =>
+      recordUsageEvent(c, {
+        organizationId,
+        eventType: "staff_adjustment",
+        quantity: 1,
+        credits: input.credits,
+        // Source refs are unique across organizations, so the key is scoped to this one.
+        sourceRef: `staff_adjustment:${input.organizationMongoId}:${input.idempotencyKey}`,
+        staffUserMongoId: input.staffUserMongoId,
+        note: input.note,
+        occurredAt: input.at,
+      })),
   load: ({ organizationMongoId, from, to }) =>
-    withPostgresTransaction(async (c) => {
-      await c.query("SELECT set_config('app.organization_mongo_id',$1,true)", [organizationMongoId]);
-      const org = await c.query<{ id: string }>(
-        "SELECT id FROM rfpilot.organizations WHERE external_mongo_id=$1",
-        [organizationMongoId],
-      );
-      if (!org.rows[0]) throw new UsageMeteringError("ORGANIZATION_NOT_READY", "Organization data foundation is unavailable.", 503);
-      const organizationId = org.rows[0].id;
-      await c.query("SELECT set_config('app.organization_id',$1,true)", [organizationId]);
+    withOrganizationTenant(organizationMongoId, async (c, organizationId) => {
       // One row per run and model. A succeeded attempt's updated_at is when it completed; pending
       // and orphaned attempts carry no token counts, so they are counted, not priced.
       const parts = await c.query<PartRow>(
@@ -103,6 +126,8 @@ export const postgresUsageRepository: UsageRepository = {
         [to],
       );
       return {
+        balances: await loadBalances(c, organizationId, from, to),
+        reservedCredits: await reservedCredits(c, organizationId),
         runs: runsFromParts(parts.rows),
         rules: rules.rows.filter((row) => isFeature(row.feature)).map((row) => ({
           organizationScoped: row.scoped,

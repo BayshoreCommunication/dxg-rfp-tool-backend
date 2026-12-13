@@ -1186,9 +1186,11 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
 7. Subscriptions (workspace plan `tasks/2026-12-08/subscriptions-and-usage-tracking.md`, Stripe
    chosen 2026-12-07). Phase 1a, usage metering, is built: migration 066 records the member behind
    each live AI call, adds read-only versioned credit rates and model prices, and staff can read an
-   organization's credits, runs and AI cost by feature, member and month. Nothing is enforced yet.
-   Next: phase 1b (proposals, seats and staff adjustments in one usage record) and DXG's answers on
-   prices, allowances and seat limits.
+   organization's credits, runs and AI cost by feature, member and month. Phase 1b adds the usage
+   record (migration 067): append-only usage events for AI calls, proposals created and staff
+   adjustments, monthly balances, credits held by calls in flight, active seats in the staff read,
+   and `npm run backfill:usage-events`. Nothing is enforced yet. Next: phase 2 limits, after DXG's
+   answers on prices, allowances and seat limits; a route for staff adjustments needs the owner.
 
 ---
 
