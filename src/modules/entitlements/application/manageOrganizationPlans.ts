@@ -1,11 +1,13 @@
 import {
-  PLAN_IDS,
+  PLAN_FEATURES,
   entitlementsOf,
   isPlanExempt,
   planIdOf,
-  planTable,
+  resolveCatalog,
+  type CatalogSource,
   type PlanId,
 } from "../domain/plans";
+import type { PlanCatalog } from "../domain/planCatalog";
 
 /* Plan management (ORG-603, DXG decision Q2). RFPilot staff, signed in to the admin app with an
    `admins` account, see every customer organization's plan and RFP usage and change the plan.
@@ -76,6 +78,8 @@ type Dependencies = {
   directory: OrganizationPlanDirectory;
   isValidId(value: string): boolean;
   env?: NodeJS.ProcessEnv;
+  /** The plan catalog, refreshed when due. Tests pass `env` instead to use the built-in plans. */
+  catalog?: () => Promise<PlanCatalog>;
 };
 
 const PER_PAGE = 20;
@@ -99,14 +103,15 @@ const parseNote = (value: unknown): string | null => {
 
 export const createOrganizationPlanManagement = (dependencies: Dependencies) => {
   const { directory } = dependencies;
-  const env = () => dependencies.env ?? process.env;
+  const catalogNow = async (): Promise<PlanCatalog> =>
+    resolveCatalog(dependencies.env ?? (dependencies.catalog ? await dependencies.catalog() : process.env));
 
   const assertStaff = (staff: PlanStaff) => {
     if (!isPlanStaff(staff)) throw new PlanManagementError("PLAN_MANAGEMENT_FORBIDDEN", "Only RFPilot staff can do that.", 403);
   };
 
-  const view = (organization: OrganizationPlanRecord) => {
-    const { plan, proposals, features } = entitlementsOf(organization, env());
+  const view = (organization: OrganizationPlanRecord, catalog: CatalogSource) => {
+    const { plan, proposals, features } = entitlementsOf(organization, catalog);
     return {
       id: organization.id,
       name: organization.name,
@@ -123,10 +128,16 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
     };
   };
 
-  const plans = () => {
-    const table = planTable(env());
-    return PLAN_IDS.map((id) => ({ id, proposalLimit: table[id].proposalLimit, features: table[id].features }));
-  };
+  // The plans staff can give an organization: every published plan in the catalog that isn't retired.
+  const assignable = (catalog: PlanCatalog) =>
+    [...catalog.plans.values()].filter((plan) => !plan.retired).sort((a, b) => a.sortOrder - b.sortOrder || a.key.localeCompare(b.key));
+  const plans = (catalog: PlanCatalog) =>
+    assignable(catalog).map((plan) => ({
+      id: plan.key,
+      name: plan.name,
+      proposalLimit: plan.limits.proposals,
+      features: Object.fromEntries(PLAN_FEATURES.map((feature) => [feature, plan.features[feature]])),
+    }));
 
   // A holding tenant reads as missing: plans don't apply to it, and staff place it (ORG-110) first.
   const load = async (organizationId: string) => {
@@ -155,9 +166,10 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
       const search = String(query.search ?? "").trim().slice(0, 100);
       const { organizations, total } = await directory.list({ search, skip: (page - 1) * PER_PAGE, limit: PER_PAGE });
       const totalPages = Math.ceil(total / PER_PAGE) || 1;
+      const catalog = await catalogNow();
       return {
-        organizations: organizations.map(view),
-        plans: plans(),
+        organizations: organizations.map((organization) => view(organization, catalog)),
+        plans: plans(catalog),
         pagination: { page, perPage: PER_PAGE, total, totalPages, hasNextPage: page < totalPages, hasPrevPage: page > 1 },
         filters: { search },
       };
@@ -166,7 +178,8 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
     async get(staff: PlanStaff, organizationId: string) {
       assertStaff(staff);
       const organization = await load(organizationId);
-      return { organization: view(organization), plans: plans(), history: await historyOf(organization.id) };
+      const catalog = await catalogNow();
+      return { organization: view(organization, catalog), plans: plans(catalog), history: await historyOf(organization.id) };
     },
 
     /* Raising and lowering are both allowed. The gates read the plan on every request, so the
@@ -175,15 +188,17 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
        AI jobs queued before a downgrade finish (DECISIONS 2026-11-10, ORG-603). */
     async change(staff: PlanStaff, organizationId: string, input: { plan?: unknown; note?: unknown }) {
       assertStaff(staff);
-      if (!PLAN_IDS.includes(input.plan as PlanId)) {
-        throw new PlanManagementError("INVALID_PLAN", `Choose one of these plans: ${PLAN_IDS.join(", ")}.`, 400);
+      const catalog = await catalogNow();
+      const choices = assignable(catalog).map((entry) => entry.key);
+      if (typeof input.plan !== "string" || !choices.includes(input.plan)) {
+        throw new PlanManagementError("INVALID_PLAN", `Choose one of these plans: ${choices.join(", ")}.`, 400);
       }
-      const plan = input.plan as PlanId;
+      const plan: PlanId = input.plan;
       const note = parseNote(input.note);
       const organization = await load(organizationId);
-      const fromPlan = planIdOf(organization);
+      const fromPlan = planIdOf(organization, catalog);
       if (fromPlan === plan) {
-        return { organization: view(organization), plans: plans(), history: await historyOf(organization.id), changed: false };
+        return { organization: view(organization, catalog), plans: plans(catalog), history: await historyOf(organization.id), changed: false };
       }
       const updated = await directory.changePlan({
         organizationId: organization.id,
@@ -207,7 +222,7 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
       if (!updated) {
         throw new PlanManagementError("PLAN_CHANGE_CONFLICT", "This organization's plan was just changed by someone else. Reload and try again.", 409);
       }
-      return { organization: view(updated), plans: plans(), history: await historyOf(updated.id), changed: true };
+      return { organization: view(updated, catalog), plans: plans(catalog), history: await historyOf(updated.id), changed: true };
     },
   };
 };

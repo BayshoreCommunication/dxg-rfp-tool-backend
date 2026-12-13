@@ -5,15 +5,17 @@ import {
   entitlementsOf,
   hasFeature,
   planIdOf,
-  planTable,
   type OrganizationPlanState,
   type PlanFeature,
 } from "../domain/plans";
+import { builtInCatalog } from "../domain/planCatalog";
 import { loadOrganizationPlanState } from "../infrastructure/mongoOrganizationEntitlements";
+import { planCatalog } from "../infrastructure/postgresPlanCatalog";
 
 // Every route file that gates a feature imports this module, so a malformed plan setting stops
-// the API at startup instead of failing requests later.
-planTable();
+// the API at startup instead of failing requests later. The plan catalog loads on the first plan
+// check, not here: importing a module must not open a database connection.
+builtInCatalog();
 
 type AuthenticatedRequest = Request & { user?: { organizationId?: string } };
 type LoadPlanState = (organizationId: string) => Promise<OrganizationPlanState | null>;
@@ -54,9 +56,10 @@ export const createRequirePlanFeature = (load: LoadPlanState) =>
           res.status(403).json({ success: false, message: "Organization is inactive or unavailable" });
           return;
         }
-        const locked = features.find((feature) => !hasFeature(organization, feature));
+        const catalog = await planCatalog();
+        const locked = features.find((feature) => !hasFeature(organization, feature, catalog));
         if (locked) {
-          respondIfPlanError(res, new PlanFeatureLockedError(planIdOf(organization), locked));
+          respondIfPlanError(res, new PlanFeatureLockedError(planIdOf(organization, catalog), locked));
           return;
         }
         next();
@@ -112,7 +115,7 @@ export const createRequireVendorPortalOpen = (
       if (!organizationId) return next();
       const organization = await load(organizationId);
       // An inactive organization is the grant check's and the block gate's to answer.
-      if (organization && !hasFeature(organization, "vendorResponses")) {
+      if (organization && !hasFeature(organization, "vendorResponses", await planCatalog())) {
         res.status(403).json(VENDOR_RESPONSES_CLOSED_BODY);
         return;
       }
@@ -135,7 +138,7 @@ export const createGetEntitlements = (load: LoadPlanState) =>
         res.status(404).json({ success: false, code: "ORGANIZATION_NOT_FOUND", message: "Organization not found" });
         return;
       }
-      res.status(200).json({ success: true, data: entitlementsOf(organization) });
+      res.status(200).json({ success: true, data: entitlementsOf(organization, await planCatalog()) });
     } catch (error) {
       console.error("Organization entitlements read error:", error instanceof Error ? error.name : "unknown");
       res.status(500).json({ success: false, code: "ENTITLEMENTS_ERROR", message: "Request failed" });

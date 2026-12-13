@@ -250,9 +250,9 @@ Agent side (`/api/v1/admin/support/...`, route guard: a staff membership role; t
 
 ## Plans and entitlements (ORG-601)
 
-Rules in `src/modules/entitlements/`. Pricing is by RFPs created; the plan table (`domain/plans.ts`) is the only definition of a plan's limit and features. The server enforces it; the dashboard only reads it.
+Rules in `src/modules/entitlements/`. Pricing is by RFPs created; each plan's limits and features are data in the plan catalog (`rfpilot.plans` and `plan_versions`, migration 068), read through a cached loader. The server enforces it; the dashboard only reads it.
 
-- Plans: `free_trial` (2 RFPs created per organization, vendor responses and RFP intelligence locked) and `full_access` (no limit, both features; assigned by DXG staff until paid plans exist). `PLAN_FREE_TRIAL_PROPOSAL_LIMIT` overrides the free-trial limit. An absent or unknown plan value is treated as `free_trial`. Legacy holding tenants are exempt.
+- Plans: `free_trial` (2 RFPs created per organization, vendor responses and RFP intelligence locked) and `full_access` (no limit, both features; assigned by DXG staff until paid plans exist). `PLAN_FREE_TRIAL_PROPOSAL_LIMIT` caps the free-trial limit (the smaller of it and the catalog's applies). An absent or unknown plan value is treated as `free_trial`. Legacy holding tenants are exempt.
 - `GET /api/organization/entitlements` (any member) answers `{ data: { plan, exempt, proposals: { created, limit, remaining, canCreate }, features: { vendorResponses, proposalIntelligence } } }` for the caller's organization; `limit` and `remaining` are `null` when there is no limit.
 - Creating an RFP (`POST /api/proposals`, `POST /api/proposals/:id/copy`) takes one slot in the same MongoDB transaction that inserts it. `Organization.proposalsCreated` counts every RFP created through the API since ORG-601 and never goes down, so archiving or deleting one doesn't free a slot. With no slot left the answer is 403 `{ success: false, code: "PLAN_LIMIT_REACHED", message, plan, limit, created }`.
 - Locked features answer 403 `{ success: false, code: "PLAN_FEATURE_LOCKED", message, title, status, plan, feature }` before the handler runs, whatever ids the request carries:
