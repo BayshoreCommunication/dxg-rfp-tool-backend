@@ -39,6 +39,7 @@ export type OrganizationPlanRecord = {
   kind: string;
   /** As stored: absent on rows older than plans, and never trusted to be a known plan. */
   plan: string | null;
+  planVersion?: number | null;
   proposalsCreated: number | null;
   createdAt: Date | null;
   /** Since when RFPilot staff have had the organization blocked; null or absent when it is not
@@ -69,7 +70,7 @@ export interface OrganizationPlanDirectory {
   /* Sets the plan only while the stored plan is still `expectedPlan`, and writes the audit event
      in the same transaction, so a plan never changes without its event. Null when the
      organization is gone or its plan changed in the meantime. */
-  changePlan(input: { organizationId: string; expectedPlan: string | null; plan: PlanId; audit: PlanChangeAudit }): Promise<OrganizationPlanRecord | null>;
+  changePlan(input: { organizationId: string; expectedPlan: string | null; plan: PlanId; planVersion: number; audit: PlanChangeAudit }): Promise<OrganizationPlanRecord | null>;
   history(organizationId: string, limit: number): Promise<PlanChangeRecord[]>;
   staffNames(adminIds: readonly string[]): Promise<Map<string, string>>;
 }
@@ -204,6 +205,8 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
         organizationId: organization.id,
         expectedPlan: organization.plan,
         plan,
+        // A plan given by staff starts on its latest published version.
+        planVersion: catalog.plans.get(plan)?.version ?? 1,
         audit: {
           actorUserId: staff.adminId,
           action: PLAN_AUDIT.changed,
@@ -212,6 +215,7 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
           metadata: {
             fromPlan,
             toPlan: plan,
+            toPlanVersion: catalog.plans.get(plan)?.version ?? 1,
             proposalsCreated: Math.max(0, Math.floor(organization.proposalsCreated ?? 0)),
             actorAccountType: "admin",
             actorOrganizationId: staff.organizationId,

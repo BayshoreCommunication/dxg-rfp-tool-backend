@@ -122,7 +122,7 @@ test("AC: changing a plan applies it and writes one audit event in that organiza
     { organizationId: event.organizationId, actorUserId: event.actorUserId, action: event.action, targetId: event.targetId, reason: event.reason, correlationId: event.correlationId, metadata: event.metadata },
     {
       organizationId: ACME, actorUserId: STAFF, action: "organization.plan_changed", targetId: ACME, reason: "staff_plan_change", correlationId: "corr-staff",
-      metadata: { fromPlan: "free_trial", toPlan: "full_access", proposalsCreated: 2, actorAccountType: "admin", actorOrganizationId: STAFF_ORG, note: "Paid by invoice" },
+      metadata: { fromPlan: "free_trial", toPlan: "full_access", toPlanVersion: 1, proposalsCreated: 2, actorAccountType: "admin", actorOrganizationId: STAFF_ORG, note: "Paid by invoice" },
     },
   );
   assert.deepEqual(result.history, [{ at: event.createdAt, fromPlan: "free_trial", toPlan: "full_access", note: "Paid by invoice", changedBy: { id: STAFF, name: "Staff Agent" } }]);

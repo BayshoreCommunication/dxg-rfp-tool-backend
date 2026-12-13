@@ -11,7 +11,7 @@ import {
 import { FALLBACK_PLAN, type PlanCatalog } from "../domain/planCatalog";
 import { planCatalog } from "./postgresPlanCatalog";
 
-const PLAN_FIELDS = "kind plan proposalsCreated";
+const PLAN_FIELDS = "kind plan planVersion proposalsCreated";
 
 /* The organization is always the caller's own (the session's organization, or the tenant a
    trusted job runs under); nothing here takes an organization id from a request. */
@@ -26,26 +26,26 @@ export const loadOrganizationPlanState = async (
     .lean<OrganizationPlanState | null>();
 };
 
-// One clause per way an organization may create another RFP: exempt, on a plan without a limit,
-// or under its plan's limit, as the plan catalog says. Rows written before plans existed have no
-// plan or counter, so an absent plan is the free trial and an absent counter is zero.
+// One clause per way an organization may create another RFP: exempt, or under the proposal limit
+// of the plan version it is on (none for an unlimited one), as the plan catalog says. Rows written
+// before plans existed have no plan or counter, so an absent plan is the free trial and an absent
+// counter is zero; an organization not held on a known version has its plan's latest.
 export const slotAvailable = (catalog: PlanCatalog): Record<string, unknown> => {
+  const underLimit = (limit: number | null) =>
+    limit === null ? {} : { $expr: { $lt: [{ $ifNull: ["$proposalsCreated", 0] }, limit] } };
   const plans = [...catalog.plans.values()];
-  const unlimited = plans.filter((plan) => plan.limits.proposals === null).map((plan) => plan.key);
-  const underLimit = (limit: number) => ({ $expr: { $lt: [{ $ifNull: ["$proposalsCreated", 0] }, limit] } });
-  // No fallback plan allows nothing; a fallback plan without a limit allows any number.
+  const clauses: Record<string, unknown>[] = [{ kind: "legacy_holding" }];
+  for (const plan of plans) {
+    const versions = [...(catalog.versions?.get(plan.key)?.values() ?? [])];
+    for (const version of versions) {
+      clauses.push({ plan: plan.key, planVersion: version.version, ...underLimit(version.limits.proposals) });
+    }
+    clauses.push({ plan: plan.key, planVersion: { $nin: versions.map((version) => version.version) }, ...underLimit(plan.limits.proposals) });
+  }
+  // Absent or unrecognized plan values are held to the free trial; no free trial allows nothing.
   const fallback = catalog.plans.get(FALLBACK_PLAN);
-  const fallbackLimit = fallback ? fallback.limits.proposals : 0;
-  return {
-    $or: [
-      { kind: "legacy_holding" },
-      { plan: { $in: unlimited } },
-      ...plans.filter((plan) => plan.limits.proposals !== null)
-        .map((plan) => ({ plan: plan.key, ...underLimit(plan.limits.proposals as number) })),
-      // Absent or unrecognized plan values are held to the free trial.
-      { plan: { $nin: plans.map((plan) => plan.key) }, ...(fallbackLimit === null ? {} : underLimit(fallbackLimit)) },
-    ],
-  };
+  clauses.push({ plan: { $nin: plans.map((plan) => plan.key) }, ...underLimit(fallback ? fallback.limits.proposals : 0) });
+  return { $or: clauses };
 };
 
 /* Takes one RFP slot: a single conditional increment, so two creates racing for the last slot

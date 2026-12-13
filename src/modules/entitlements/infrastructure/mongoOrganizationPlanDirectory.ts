@@ -15,7 +15,7 @@ import {
    acts on or lists customer organizations for the staff directory. Nothing here reads the
    caller's tenant context, and nothing reads an organization's RFPs or members. */
 
-const FIELDS = "name slug status kind plan proposalsCreated createdAt blocked";
+const FIELDS = "name slug status kind plan planVersion proposalsCreated createdAt blocked";
 const CUSTOMER = { kind: { $ne: "legacy_holding" } };
 
 const oid = (value: string) => new mongoose.Types.ObjectId(value);
@@ -29,6 +29,7 @@ const record = (doc: Record<string, unknown>): OrganizationPlanRecord => ({
   status: String(doc.status ?? "active"),
   kind: String(doc.kind ?? "customer"),
   plan: text(doc.plan),
+  planVersion: typeof doc.planVersion === "number" ? doc.planVersion : null,
   proposalsCreated: typeof doc.proposalsCreated === "number" ? doc.proposalsCreated : null,
   createdAt: doc.createdAt instanceof Date ? doc.createdAt : null,
   blockedAt: blockedSince(doc),
@@ -56,7 +57,7 @@ export const mongoOrganizationPlanDirectory: OrganizationPlanDirectory = {
     return doc ? record(doc) : null;
   },
 
-  async changePlan({ organizationId, expectedPlan, plan, audit }) {
+  async changePlan({ organizationId, expectedPlan, plan, planVersion, audit }) {
     const session = await mongoose.startSession();
     let updated: Record<string, unknown> | null = null;
     try {
@@ -64,7 +65,7 @@ export const mongoOrganizationPlanDirectory: OrganizationPlanDirectory = {
         // `plan: null` also matches a row with no plan field (written before plans existed).
         updated = await Organization.findOneAndUpdate(
           { _id: oid(organizationId), ...CUSTOMER, plan: expectedPlan },
-          { $set: { plan } },
+          { $set: { plan, planVersion } },
           { session, new: true, runValidators: true },
         ).select(FIELDS).lean<Record<string, unknown>>();
         if (!updated) return;

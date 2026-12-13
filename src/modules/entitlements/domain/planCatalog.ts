@@ -44,7 +44,10 @@ export type CatalogPlan = {
 };
 
 export type PlanCatalog = {
+  /** Each plan's latest published version: what a new organization on the plan gets. */
   plans: ReadonlyMap<string, CatalogPlan>;
+  /** Every published version of each plan, for organizations held on an earlier one. */
+  versions?: ReadonlyMap<string, ReadonlyMap<number, CatalogPlan>>;
   /** Where it came from: the database, or the built-in plans when the database was never read. */
   source: "database" | "built_in";
 };
@@ -122,9 +125,15 @@ export const assertUsableCatalog = (catalog: PlanCatalog): PlanCatalog => {
 export const capFreeTrial = (catalog: PlanCatalog, env: NodeJS.ProcessEnv): PlanCatalog => {
   if (!env.PLAN_FREE_TRIAL_PROPOSAL_LIMIT?.trim()) return catalog;
   const cap = freeTrialLimit(env);
+  const capped = (plan: CatalogPlan): CatalogPlan =>
+    plan.limits.proposals !== null && plan.limits.proposals <= cap ? plan : { ...plan, limits: { ...plan.limits, proposals: cap } };
   const trial = catalog.plans.get(FALLBACK_PLAN);
-  if (!trial || (trial.limits.proposals !== null && trial.limits.proposals <= cap)) return catalog;
+  if (!trial) return catalog;
   const plans = new Map(catalog.plans);
-  plans.set(FALLBACK_PLAN, { ...trial, limits: { ...trial.limits, proposals: cap } });
-  return { ...catalog, plans };
+  plans.set(FALLBACK_PLAN, capped(trial));
+  const trialVersions = catalog.versions?.get(FALLBACK_PLAN);
+  if (!catalog.versions || !trialVersions) return { ...catalog, plans };
+  const versions = new Map(catalog.versions);
+  versions.set(FALLBACK_PLAN, new Map([...trialVersions].map(([version, plan]) => [version, capped(plan)])));
+  return { ...catalog, plans, versions };
 };
