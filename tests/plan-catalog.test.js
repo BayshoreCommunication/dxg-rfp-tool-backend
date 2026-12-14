@@ -98,17 +98,38 @@ test("a catalog without a lifetime free trial is unusable", () => {
   assert.ok(assertUsableCatalog(builtInCatalog({})));
 });
 
-test("the proposal slot query is built from the catalog", () => {
-  const catalog = catalogOf(plan({ limits: parseLimits({ proposals: 3 }) }), plan({ key: "team", limits: parseLimits({ proposals: null }) }), plan({ key: "small", limits: parseLimits({ proposals: 7 }) }));
+test("the proposal slot query is built from the catalog, per plan version", () => {
+  const trialV1 = plan({ version: 1, limits: parseLimits({ proposals: 5 }) });
+  const trialV2 = plan({ version: 2, limits: parseLimits({ proposals: 3 }) });
+  const team = plan({ key: "team", limits: parseLimits({ proposals: null }) });
+  const catalog = {
+    source: "database",
+    plans: new Map([["free_trial", trialV2], ["team", team]]),
+    versions: new Map([["free_trial", new Map([[1, trialV1], [2, trialV2]])], ["team", new Map([[1, team]])]]),
+  };
   const clauses = slotAvailable(catalog).$or;
+  const limitOf = (clause) => clause.$expr?.$lt[1] ?? null;
+  const find = (match) => clauses.find((c) => JSON.stringify({ plan: c.plan, planVersion: c.planVersion }) === JSON.stringify(match));
   assert.deepEqual(clauses[0], { kind: "legacy_holding" });
-  assert.deepEqual(clauses[1], { plan: { $in: ["team"] } });
-  const limitOf = (clause) => clause.$expr.$lt[1];
-  assert.equal(limitOf(clauses.find((c) => c.plan === "free_trial")), 3);
-  assert.equal(limitOf(clauses.find((c) => c.plan === "small")), 7);
+  assert.equal(limitOf(find({ plan: "free_trial", planVersion: 1 })), 5, "held on v1: v1's limit");
+  assert.equal(limitOf(find({ plan: "free_trial", planVersion: 2 })), 3);
+  assert.equal(limitOf(find({ plan: "free_trial", planVersion: { $nin: [1, 2] } })), 3, "not held: the latest");
+  assert.equal(limitOf(find({ plan: "team", planVersion: 1 })), null, "unlimited: no count condition");
   const unknown = clauses.at(-1);
-  assert.deepEqual(unknown.plan, { $nin: ["free_trial", "team", "small"] });
-  assert.equal(limitOf(unknown), 3, "unknown plans get the free-trial limit");
+  assert.deepEqual(unknown.plan, { $nin: ["free_trial", "team"] });
+  assert.equal(limitOf(unknown), 3, "unknown plans get the free trial's latest limit");
+});
+
+test("an organization held on an earlier version keeps it; others get the latest", () => {
+  const v1 = plan({ version: 1, limits: parseLimits({ proposals: 5 }), features: parseFeatures({ vendorResponses: true }) });
+  const v2 = plan({ version: 2, limits: parseLimits({ proposals: 2 }) });
+  const catalog = { source: "database", plans: new Map([["free_trial", v2]]), versions: new Map([["free_trial", new Map([[1, v1], [2, v2]])]]) };
+  assert.equal(proposalLimitOf({ plan: "free_trial", planVersion: 1 }, catalog), 5);
+  assert.equal(hasFeature({ plan: "free_trial", planVersion: 1 }, "vendorResponses", catalog), true);
+  assert.equal(proposalLimitOf({ plan: "free_trial" }, catalog), 2);
+  assert.equal(proposalLimitOf({ plan: "free_trial", planVersion: 9 }, catalog), 2, "an unknown version is the latest");
+  // A version number never carries over to another plan: an unknown plan is the free trial's latest.
+  assert.equal(proposalLimitOf({ plan: "gone", planVersion: 1 }, catalog), 2);
 });
 
 test("the loaded catalog is what checks read by default; without a database the built-in plans apply", async () => {
@@ -174,6 +195,7 @@ test("an unlimited free trial leaves unknown plans unlimited in the slot query, 
   const catalog = catalogOf(plan({ limits: parseLimits({ proposals: null }) }));
   const unknown = slotAvailable(catalog).$or.at(-1);
   assert.deepEqual(unknown, { plan: { $nin: ["free_trial"] } });
+  assert.ok(slotAvailable(catalog).$or.every((clause) => !clause.$expr), "no count condition anywhere");
   assert.equal(canCreateProposal({ plan: "mystery", proposalsCreated: 50 }, catalog), true);
 });
 

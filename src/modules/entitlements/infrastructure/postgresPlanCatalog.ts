@@ -27,41 +27,50 @@ type Row = {
   version: number; allowance_period: "lifetime" | "monthly"; limits: unknown; features: unknown;
 };
 
+const toPlan = (row: Row): CatalogPlan => ({
+  key: row.key,
+  name: row.name,
+  version: row.version,
+  visibility: row.visibility,
+  sortOrder: row.sort_order,
+  retired: row.retired,
+  allowancePeriod: row.allowance_period,
+  limits: parseLimits(row.limits),
+  features: parseFeatures(row.features),
+});
+
 const readCatalog = async (): Promise<PlanCatalog> => {
   const rows = await withPostgresTransaction((c) => c.query<Row>(
-    `SELECT DISTINCT ON (p.key) p.key, p.name, p.visibility, p.sort_order, (p.retired_at IS NOT NULL) AS retired,
+    `SELECT p.key, p.name, p.visibility, p.sort_order, (p.retired_at IS NOT NULL) AS retired,
             v.version, v.allowance_period, v.limits, v.features
        FROM rfpilot.plans p
        JOIN rfpilot.plan_versions v ON v.plan_id = p.id AND v.status = 'published'
       WHERE p.organization_id IS NULL AND v.organization_id IS NULL
       ORDER BY p.key, v.version DESC`,
   ));
+  const byPlan = new Map<string, Row[]>();
+  for (const row of rows.rows) byPlan.set(row.key, [...(byPlan.get(row.key) ?? []), row]);
   const plans = new Map<string, CatalogPlan>();
-  for (const row of rows.rows) {
-    // Monthly allowances need the per-period counters of phase 2c. Until then a monthly plan is
-    // left out, so nobody can be put on it and an organization on it is held to the free trial.
-    if (row.allowance_period !== "lifetime") {
-      console.error("Plan catalog: monthly plans are not enforced yet; left out:", row.key);
+  const versions = new Map<string, Map<number, CatalogPlan>>();
+  for (const [key, published] of byPlan) {
+    const [latest] = published;
+    // Monthly allowances need the per-period counters of phase 2c. Until then a plan whose latest
+    // version is monthly is left out, so nobody can be put on it and its organizations get the
+    // free trial; earlier monthly versions are left out the same way.
+    if (latest.allowance_period !== "lifetime") {
+      console.error("Plan catalog: monthly plans are not enforced yet; left out:", key);
       continue;
     }
     try {
-      plans.set(row.key, {
-        key: row.key,
-        name: row.name,
-        version: row.version,
-        visibility: row.visibility,
-        sortOrder: row.sort_order,
-        retired: row.retired,
-        allowancePeriod: row.allowance_period,
-        limits: parseLimits(row.limits),
-        features: parseFeatures(row.features),
-      });
+      // One malformed version leaves the whole plan out (its organizations get the free trial).
+      const parsed = published.filter((row) => row.allowance_period === "lifetime").map(toPlan);
+      plans.set(key, parsed[0]);
+      versions.set(key, new Map(parsed.map((plan) => [plan.version, plan])));
     } catch (error) {
-      // One malformed plan is left out (its organizations get the free trial), not the catalog.
-      console.error("Plan catalog: plan left out:", row.key, error instanceof Error ? error.message : "invalid");
+      console.error("Plan catalog: plan left out:", key, error instanceof Error ? error.message : "invalid");
     }
   }
-  return capFreeTrial(assertUsableCatalog({ plans, source: "database" }), process.env);
+  return capFreeTrial(assertUsableCatalog({ plans, versions, source: "database" }), process.env);
 };
 
 /** Reads the catalog now, at most one read at a time. A failure keeps what is loaded. */

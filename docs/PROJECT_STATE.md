@@ -1192,9 +1192,14 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    and `npm run backfill:usage-events`. Phase 2a makes plans data (migration 068): a plan catalog
    (`plans`, `plan_versions`, read-only to tenants, published versions immutable) that every
    existing plan check now reads through a cached loader, with today's two plans seeded unchanged
-   and the four paid plans as hidden drafts. Nothing new is enforced yet. Next: phase 2b, staff
-   manage the catalog in admin (needs the owner's decision D10 on staff write routes), then 2c
-   limits, after DXG's answers on prices, allowances and seat limits.
+   and the four paid plans as hidden drafts. Phase 2b lets staff manage the catalog in admin
+   (migration 069): create plans, draft, review and publish versions (organizations move at
+   renewal by default, or now), retire plans, add credit rates and model prices, each with a
+   reason in an append-only change history, through narrow database functions; organizations are
+   pinned to their plan version. Per-organization overrides and credit adjustments wait on the
+   owner's decision D10. Before deploying 069, confirm the production migration role can create a
+   role; after it, grant `rfpilot_catalog_editor` to the API's database role. Nothing new is enforced yet. Next: 2c limits, after DXG's answers on prices, allowances
+   and seat limits.
 
 ---
 
