@@ -43,6 +43,8 @@ export interface IOrganization extends Document {
   planVersion?: number | null;
   billingStatus: BillingStatus;
   proposalsCreated: number;
+  proposalPeriod?: { key: string; count: number } | null;
+  limitSerial?: number;
   verifiedDomains: string[];
   autoApproveDomain: boolean;
   requireTwoFactor: boolean;
@@ -90,6 +92,14 @@ const organizationSchema = new Schema<IOrganization>(
     billingStatus: { type: String, enum: BILLING_STATUSES, default: "none", required: true },
     // Only ever incremented with proposal creation; deleting a proposal never frees a slot.
     proposalsCreated: { type: Number, min: 0, default: 0, required: true },
+    // Subscriptions phase 2c: bumped by each seat or team check, so two transactions adding to the
+    // same organization conflict instead of both taking the last seat. No meaning beyond that.
+    limitSerial: { type: Number, min: 0, default: 0 },
+    // Subscriptions phase 2c: the count for a monthly allowance, for the month (UTC) it counts.
+    proposalPeriod: {
+      type: new mongoose.Schema({ key: { type: String, match: /^\d{4}-\d{2}$/ }, count: { type: Number, min: 0 } }, { _id: false }),
+      default: undefined,
+    },
     verifiedDomains: {
       type: [{ type: String, trim: true, lowercase: true, match: [DOMAIN_PATTERN, "Invalid domain"] }],
       default: [],

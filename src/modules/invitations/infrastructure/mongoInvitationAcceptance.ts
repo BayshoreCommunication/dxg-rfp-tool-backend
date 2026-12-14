@@ -5,6 +5,10 @@ import User from "../../../../modal/userModel";
 import type { InvitationAcceptanceStore, JoinResult } from "../domain/ports";
 import { standingsForUsers } from "./mongoInviteeDirectory";
 import { placeInTeam as placeInTeamsModule, type TeamPlacement } from "./teamsInvitationDirectory";
+import { checkOrganizationLimit } from "../../entitlements/infrastructure/mongoOrganizationLimits";
+import { recordPlanLimitEvents } from "../../entitlements/infrastructure/postgresPlanLimitEvents";
+import { PlanLimitReachedError } from "../../entitlements/domain/plans";
+import type { LimitEvent } from "../../entitlements/domain/limits";
 
 class StaleInvitation extends Error {}
 class RefusedJoin extends Error {
@@ -30,7 +34,10 @@ export const createMongoInvitationAcceptance = (placeInTeam: TeamPlacement = pla
     try {
       let userId = "";
       let placedInTeam = false;
+      // A seat a report_only check would have refused, recorded once the join commits (phase 2c).
+      let overSeats: LimitEvent | null = null;
       await session.withTransaction(async () => {
+        overSeats = null;
         const invitation = await Invitation.findOne({
           _id: input.invitationId,
           tokenHash: input.tokenHash,
@@ -40,6 +47,14 @@ export const createMongoInvitationAcceptance = (placeInTeam: TeamPlacement = pla
         if (!invitation) throw new StaleInvitation();
         const organizationId = String(invitation.organizationId);
         const resolvedUserId = await resolveUser(invitation, session);
+        // The seat check (phase 2c): a member who already holds a seat here doesn't take another.
+        overSeats = await checkOrganizationLimit({
+          organizationId,
+          key: "seats",
+          session,
+          exceptUserId: String(resolvedUserId),
+          memberUserMongoId: String(resolvedUserId),
+        });
 
         await OrganizationMembership.findOneAndUpdate(
           { organizationId: invitation.organizationId, userId: resolvedUserId },
@@ -72,8 +87,10 @@ export const createMongoInvitationAcceptance = (placeInTeam: TeamPlacement = pla
           : false;
         userId = String(resolvedUserId);
       });
+      if (overSeats) await recordPlanLimitEvents([overSeats]);
       return { kind: "joined", userId, placedInTeam };
     } catch (error) {
+      if (error instanceof PlanLimitReachedError && error.event) await recordPlanLimitEvents([error.event]);
       if (error instanceof StaleInvitation) return { kind: "stale" };
       if (error instanceof RefusedJoin) return { kind: "refused", code: error.code };
       if (isDuplicateKey(error)) return { kind: "account_exists" };

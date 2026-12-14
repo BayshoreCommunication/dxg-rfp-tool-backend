@@ -98,7 +98,11 @@ test("only editors can call the writer functions, and the functions refuse what 
     "SELECT rfpilot.catalog_save_draft($1,'lifetime',$2,$3,NULL,NULL,'usd',NULL,$4,'negative')", [key, JSON.stringify({ ...JSON.parse(limits), seats: -1 }), features, actor],
   ), /whole number/);
   const saved = await postgresPool().query("SELECT rfpilot.catalog_save_draft($1,'monthly',$2,$3,NULL,NULL,'usd',NULL,$4,'monthly draft') AS v", [key, limits, features, actor]);
-  await assert.rejects(postgresPool().query("SELECT rfpilot.catalog_publish($1,$2,'now',0,$3,'monthly')", [key, saved.rows[0].v, actor]), /monthly version cannot be published/);
+  // Since migration 070 a monthly version publishes (monthly allowances are counted); the free
+  // trial still keeps a lifetime allowance.
+  await postgresPool().query("SELECT rfpilot.catalog_publish($1,$2,'now',0,$3,'monthly')", [key, saved.rows[0].v, actor]);
+  // A plan is never deleted: retire it, so later suites' plan lists don't show it.
+  await postgresPool().query("SELECT rfpilot.catalog_update_plan($1,$2,'hidden',500,true,$3,'retire')", [key, "Check plan", actor]);
 });
 
 test("staff create a plan, draft, publish at renewal, and organizations stay on the version they had", async () => {

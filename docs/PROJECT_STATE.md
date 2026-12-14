@@ -1198,8 +1198,14 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    reason in an append-only change history, through narrow database functions; organizations are
    pinned to their plan version. Per-organization overrides and credit adjustments wait on the
    owner's decision D10. Before deploying 069, confirm the production migration role can create a
-   role; after it, grant `rfpilot_catalog_editor` to the API's database role. Nothing new is enforced yet. Next: 2c limits, after DXG's answers on prices, allowances
-   and seat limits.
+   role; after it, grant `rfpilot_catalog_editor` to the API's database role. Phase 2c builds every
+   limit check (migration 070): monthly proposal counts, AI credits before each provider call, seats
+   on invitation accept and member reactivate, teams on create, and the remaining features on their
+   routes. Each new check has a staff switch in admin, and every switch starts "report only": it
+   records what it would refuse and refuses nothing, so customers see no change until DXG answers
+   D1 (prices and allowances), D2 (seat limits) and D6 (what happens at a limit) and staff turn a
+   check on. Monthly plan versions can now be published. Not built: per-organization overrides
+   and adjustments (D10), dashboard prompts for the new refusals.
 
 ---
 

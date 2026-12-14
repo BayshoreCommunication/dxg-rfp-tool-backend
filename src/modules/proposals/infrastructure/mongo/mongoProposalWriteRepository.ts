@@ -2,6 +2,9 @@ import mongoose from "mongoose";
 import Proposal from "../../../../../modal/proposalsModel";
 import type { ProposalWriteRepository } from "../../domain/ports/proposalWriteRepository";
 import { tenantFilter } from "../../../shared/tenancy/tenantContext";
+import { recordPlanLimitEvents } from "../../../entitlements/infrastructure/postgresPlanLimitEvents";
+import { PlanLimitReachedError } from "../../../entitlements/domain/plans";
+import type { LimitEvent } from "../../../entitlements/domain/limits";
 import { claimProposalSlot } from "../../../entitlements/infrastructure/mongoOrganizationEntitlements";
 import { postgresEnabled } from "../../../../../config/postgres";
 import { recordProposalCreated } from "../../../usageMetering/usageLedger";
@@ -47,9 +50,11 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
   async createOwned({ ownerUserId, proposal }) {
     const tenant = tenantFilter();
     const session = await mongoose.startSession();
+    // What a report_only monthly check would have refused, recorded once the proposal is saved.
+    let overAllowance: LimitEvent | null = null;
     try {
       const created = await session.withTransaction(async () => {
-        await claimProposalSlot(tenant.organizationId, session);
+        overAllowance = await claimProposalSlot(tenant.organizationId, session);
         // A fresh document per attempt: the driver re-runs this callback on a write conflict.
         const document = new Proposal({ ...withoutTenancyFields(proposal), userId: ownerUserId, ...tenant });
         await document.save({ session });
@@ -57,7 +62,13 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
       });
       const row = created.toObject();
       await recordProposalUsage(String(tenant.organizationId), String(row._id), ownerUserId, row.createdAt);
+      if (overAllowance) await recordPlanLimitEvents([{ ...(overAllowance as LimitEvent), memberUserMongoId: ownerUserId }]);
       return row;
+    } catch (error) {
+      if (error instanceof PlanLimitReachedError && error.event) {
+        await recordPlanLimitEvents([{ ...error.event, memberUserMongoId: ownerUserId }]);
+      }
+      throw error;
     } finally {
       await session.endSession();
     }

@@ -245,7 +245,7 @@ test("every vendor-response route is classified: the portal, sending, reads and 
 // 2026-12-01: a free-trial organization cannot ask a vendor for a response by any route.
 test("vendor invitation emails and vendor links need the feature; question emails and view links do not", () => {
   const email = Object.fromEntries(routesOf("../routes/emailRoute").map(([route, features]) => [route, features]));
-  assert.equal(email["POST /send"], "vendorResponses");
+  assert.equal(email["POST /send"], "sendToVendors+vendorResponses");
   const links = Object.fromEntries(routesOf("../routes/publicAccessRoute").map(([route, features]) => [route, features]));
   assert.deepEqual(links, { "POST /": "vendorResponses", "DELETE /:id": "open" });
 });
