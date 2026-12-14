@@ -1212,8 +1212,12 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    environment to run against Stripe; live mode waits on D8. Phase 3b (migration 072): after a
    failed payment the organization keeps its plan for a grace period staff set in admin (default
    7 days, D7), then falls back to the free trial until it pays; the cron worker re-reads past-due
-   subscriptions hourly and every subscription nightly. Not built: credit packs and extra seats
-   (3c, need D1), Stripe Tax (D8), the dashboard billing page (phase 4).
+   subscriptions hourly and every subscription nightly. Phase 4a: the dashboard's Plan & billing
+   page reads `GET /api/organization/billing` (any member: plan, renewal or grace date, proposals,
+   AI credits, members and teams against the plan, the public plans with prices); the Owner
+   subscribes there through Stripe Checkout and opens the Stripe portal. Not built: credit packs
+   and extra seats (3c, need D1), Stripe Tax (D8), the usage page, limit banners and Owner emails
+   (4b to 4d).
 
 ---
 

@@ -10,6 +10,8 @@ import { closePostgres, postgresPool } from "../config/postgres";
 import Organization from "../modal/organizationModel";
 import SecurityAuditEvent from "../modal/securityAuditEventModel";
 import { createBilling } from "../src/modules/billing/application/billing";
+import { createBillingSummary } from "../src/modules/billing/application/billingSummary";
+import { billingAccounts } from "../src/modules/billing/infrastructure/billingAccounts";
 import { mongoBillingOrganizations } from "../src/modules/billing/infrastructure/mongoBillingOrganizations";
 import { postgresBillingEvents, postgresBillingPrices, postgresBillingSettings } from "../src/modules/billing/infrastructure/postgresBilling";
 import { createStripeGateway, type BillingGateway, type GatewaySubscription } from "../src/modules/billing/infrastructure/stripeGateway";
@@ -246,4 +248,24 @@ test("phase 3b: a failed payment keeps the plan for the grace period set in the 
     clock = new Date();
     await postgresBillingSettings.setGraceDays(graceBefore, ACTOR.actor, "integration grace restored");
   }
+});
+
+test("phase 4a: the Plan & billing summary reads the organization's own plan, credits and prices, and nothing of another's", async () => {
+  const summarize = createBillingSummary({
+    accounts: billingAccounts, prices: postgresBillingPrices, settings: postgresBillingSettings,
+    catalog: () => planCatalog(), gateway: () => gateway,
+  });
+  const own = await summarize({ organizationId: b.organizationMongoId, roles: ["owner"] });
+  assert.equal(own.plan.key, KEY, "organization B is on the Stripe plan after the 3b test");
+  assert.equal(own.usage.aiCredits?.limit, 50);
+  assert.equal(own.usage.aiCredits?.used, 0);
+  assert.equal(own.hasBillingAccount, true);
+  assert.equal(own.canManage, true);
+  const offered = own.plans.find((plan) => plan.key === KEY);
+  assert.deepEqual(offered?.prices, { month: { amountCents: 4900, currency: "usd", buyable: true } });
+  assert.equal(offered?.current, true);
+  assert.doesNotMatch(JSON.stringify(own), /cus_|sub_|price_/);
+  const viewer = await summarize({ organizationId: a.organizationMongoId, roles: ["viewer"] });
+  assert.equal(viewer.canManage, false);
+  assert.equal(viewer.plan.key, "free_trial", "A's own plan, not B's");
 });
