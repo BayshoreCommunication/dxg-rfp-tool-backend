@@ -1205,7 +1205,12 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    records what it would refuse and refuses nothing, so customers see no change until DXG answers
    D1 (prices and allowances), D2 (seat limits) and D6 (what happens at a limit) and staff turn a
    check on. Monthly plan versions can now be published. Not built: per-organization overrides
-   and adjustments (D10), dashboard prompts for the new refusals.
+   and adjustments (D10), dashboard prompts for the new refusals. Phase 3a adds Stripe billing in test mode
+   (migration 071): staff create a plan version's Stripe prices, the Owner subscribes through
+   Stripe Checkout and manages billing in the Stripe portal, and the signed webhook sets the plan
+   from the subscription (staff can't change a Stripe-billed plan). Needs test keys in the
+   environment to run against Stripe; live mode waits on D8. Not built: grace period (D7), credit
+   packs, extra seats, reconciliation (3b), the dashboard billing page (phase 4).
 
 ---
 

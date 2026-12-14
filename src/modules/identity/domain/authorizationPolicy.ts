@@ -11,6 +11,8 @@ export const ORGANIZATION_ACTIONS = [
   "template:use", "template:publish",
   // ORG-407: reading the organization's audit log (Owner and Admin only).
   "audit:read",
+  // Subscriptions phase 3a: starting a Stripe checkout and opening the Stripe portal (Owner only).
+  "billing:manage",
 ] as const;
 export type OrganizationAction = (typeof ORGANIZATION_ACTIONS)[number];
 
@@ -20,7 +22,7 @@ export type OrganizationAction = (typeof ORGANIZATION_ACTIONS)[number];
 // Templates (Q4, F6): every role that can create RFPs uses them, Owner and Admin manage the
 // organization's, Viewers and knowledge roles get neither.
 const roleActions: Record<string, readonly OrganizationAction[]> = {
-  owner: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "knowledge:write", "knowledge:approve", "vendor-response:read", "vendor-response:write", "organization:manage", "vendor-list:read", "vendor-list:write", "template:use", "template:publish", "audit:read"],
+  owner: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "knowledge:write", "knowledge:approve", "vendor-response:read", "vendor-response:write", "organization:manage", "vendor-list:read", "vendor-list:write", "template:use", "template:publish", "audit:read", "billing:manage"],
   team_manager: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "vendor-response:read", "vendor-response:write", "vendor-list:read", "vendor-list:write", "template:use"],
   viewer: ["proposal:read", "vendor-response:read"],
   planner: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "vendor-response:read", "vendor-response:write", "vendor-list:read", "template:use"],
@@ -28,8 +30,9 @@ const roleActions: Record<string, readonly OrganizationAction[]> = {
   dxg_producer: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "vendor-response:read", "vendor-response:write", "vendor-list:read", "template:use"],
   knowledge_editor: ["proposal:read", "knowledge:read", "knowledge:write"],
   knowledge_approver: ["proposal:read", "knowledge:read", "knowledge:write", "knowledge:approve"],
-  dxg_admin: ORGANIZATION_ACTIONS,
-  super_admin: ORGANIZATION_ACTIONS,
+  // Staff roles hold every action but billing: only a customer's own Owner pays for it.
+  dxg_admin: ORGANIZATION_ACTIONS.filter((action) => action !== "billing:manage"),
+  super_admin: ORGANIZATION_ACTIONS.filter((action) => action !== "billing:manage"),
 };
 
 export const hasOrganizationAction = (roles: readonly string[], action: OrganizationAction) =>
