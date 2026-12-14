@@ -87,7 +87,8 @@ test("a published version never changes, even for the table owner; a draft can",
     await assert.rejects(client.query("UPDATE rfpilot.plans SET key = 'free' WHERE key = 'free_trial'"), /cannot be renamed or removed/);
     await client.query("ROLLBACK");
     await client.query("BEGIN");
-    await assert.rejects(client.query("TRUNCATE rfpilot.plan_versions"), /cannot be truncated/);
+    // Since 071 the Stripe price table refers to plan_versions, so the foreign key refuses first.
+    await assert.rejects(client.query("TRUNCATE rfpilot.plan_versions"), /cannot be truncated|cannot truncate a table referenced in a foreign key/);
     await client.query("ROLLBACK");
     await client.query("BEGIN");
     const retired = await client.query("UPDATE rfpilot.plans SET retired_at = now() WHERE key = 'starter'");

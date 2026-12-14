@@ -45,6 +45,8 @@ export type OrganizationPlanRecord = {
   /** Since when RFPilot staff have had the organization blocked; null or absent when it is not
       (decided by organizationBlock/domain.ts, never by `status`). */
   blockedAt?: Date | null;
+  /** Subscriptions phase 3a: a live Stripe subscription sets the plan; staff can't change it. */
+  billedByStripe?: boolean;
 };
 
 export type PlanChangeRecord = {
@@ -197,6 +199,9 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
       const plan: PlanId = input.plan;
       const note = parseNote(input.note);
       const organization = await load(organizationId);
+      if (organization.billedByStripe) {
+        throw new PlanManagementError("PLAN_MANAGED_BY_BILLING", "This organization pays through Stripe, so its plan follows its subscription. Change it in Stripe.", 409);
+      }
       const fromPlan = planIdOf(organization, catalog);
       if (fromPlan === plan) {
         return { organization: view(organization, catalog), plans: plans(catalog), history: await historyOf(organization.id), changed: false };

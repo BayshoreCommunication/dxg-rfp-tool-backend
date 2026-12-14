@@ -20,7 +20,8 @@ const PLATFORM_READ_TABLES = [
 const GLOBAL_READ_TABLES = ['ai_kill_switches', 'ai_provider_policies'];
 // Usage rates (migration 066): tenants read platform rows and their own, and write none.
 // plan_enforcement (070): the switch of each plan check, platform rows read like the catalog.
-const RATE_TABLES = ['ai_model_prices', 'credit_rules', 'plan_enforcement', 'plan_versions', 'plans'];
+// plan_version_prices (071): the Stripe price of a plan version, platform rows read like the catalog.
+const RATE_TABLES = ['ai_model_prices', 'credit_rules', 'plan_enforcement', 'plan_version_prices', 'plan_versions', 'plans'];
 
 // Migration 069: the staff catalog writer (a NOLOGIN role only migration 069's functions run as)
 // may add and change platform rows of the catalog and rates, and nothing else.
@@ -30,6 +31,11 @@ const CATALOG_WRITER_POLICIES: Record<string, { cmd: string; qual: string | null
   plan_enforcement: [
     { cmd: 'SELECT', qual: '(organization_id IS NULL)', check: null },
     { cmd: 'UPDATE', qual: '(organization_id IS NULL)', check: '(organization_id IS NULL)' },
+  ],
+  // Migration 071: the writer records a version's Stripe price; it never changes or removes one.
+  plan_version_prices: [
+    { cmd: 'SELECT', qual: '(organization_id IS NULL)', check: null },
+    { cmd: 'INSERT', qual: null, check: '(organization_id IS NULL)' },
   ],
   plans: [
     { cmd: 'SELECT', qual: '(organization_id IS NULL)', check: null },
@@ -207,7 +213,7 @@ test('the catalog writer functions run as the writer with a pinned search path, 
   )).rows;
   assert.deepEqual(functions.map((f) => f.name), [
     'catalog_add_credit_rule', 'catalog_add_model_price', 'catalog_check_version', 'catalog_create_plan', 'catalog_discard_draft',
-    'catalog_history', 'catalog_publish', 'catalog_record', 'catalog_record_move', 'catalog_save_draft', 'catalog_set_enforcement',
+    'catalog_history', 'catalog_publish', 'catalog_record', 'catalog_record_move', 'catalog_record_stripe_price', 'catalog_save_draft', 'catalog_set_enforcement',
     'catalog_update_plan',
   ]);
   for (const f of functions) {
@@ -228,6 +234,7 @@ test('the catalog writer functions run as the writer with a pinned search path, 
   )).rows.map((r) => r.grant);
   assert.deepEqual(grants, [
     'ai_model_prices:INSERT,SELECT', 'catalog_changes:INSERT,SELECT', 'credit_rules:INSERT,SELECT',
-    'plan_enforcement:SELECT,UPDATE', 'plan_versions:DELETE,INSERT,SELECT,UPDATE', 'plans:DELETE,INSERT,SELECT,UPDATE',
-  ], 'the writer can touch these six platform tables and nothing else');
+    'plan_enforcement:SELECT,UPDATE', 'plan_version_prices:INSERT,SELECT', 'plan_versions:DELETE,INSERT,SELECT,UPDATE',
+    'plans:DELETE,INSERT,SELECT,UPDATE',
+  ], 'the writer can touch these seven platform tables and nothing else');
 });

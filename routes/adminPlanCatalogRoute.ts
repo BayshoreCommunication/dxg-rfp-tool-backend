@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { billingController } from "../controller/billingController";
 import type { Request } from "express";
 import { authenticate, authorize, type AuthRequest } from "../middleware/auth";
 import { securityRateLimit } from "../middleware/securityRateLimit";
@@ -30,5 +31,7 @@ router.post("/admin/plan-catalog/plans/:planKey/move-organizations", authenticat
 router.post("/admin/plan-catalog/credit-rules", authenticate, staffOnly, catalogWrites, controller.addCreditRule);
 router.post("/admin/plan-catalog/model-prices", authenticate, staffOnly, catalogWrites, controller.addModelPrice);
 router.put("/admin/plan-catalog/enforcement/:gate", authenticate, staffOnly, catalogWrites, controller.setEnforcement);
+// Subscriptions phase 3a: create the Stripe prices of a published version.
+router.post("/admin/plan-catalog/plans/:planKey/versions/:version/stripe-prices", authenticate, staffOnly, catalogWrites, billingController.createStripePrices);
 
 export default router;

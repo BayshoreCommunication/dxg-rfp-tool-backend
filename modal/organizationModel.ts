@@ -17,6 +17,17 @@ export type OrganizationPlan = string;
 export const BILLING_STATUSES = ["none", "active", "past_due", "canceled"] as const;
 export type BillingStatus = (typeof BILLING_STATUSES)[number];
 
+export type OrganizationSubscription = {
+  id: string;
+  status: string;
+  priceId: string | null;
+  interval: "month" | "year" | null;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  lastEventId: string | null;
+  updatedAt: Date;
+};
+
 const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 const isIanaTimeZone = (value: string): boolean => {
@@ -45,6 +56,10 @@ export interface IOrganization extends Document {
   proposalsCreated: number;
   proposalPeriod?: { key: string; count: number } | null;
   limitSerial?: number;
+  /** Subscriptions phase 3a: the Stripe customer RFPilot made for this organization. */
+  stripeCustomerId?: string | null;
+  /** Subscriptions phase 3a: the organization's Stripe subscription, as Stripe last reported it. */
+  subscription?: OrganizationSubscription | null;
   verifiedDomains: string[];
   autoApproveDomain: boolean;
   requireTwoFactor: boolean;
@@ -100,6 +115,22 @@ const organizationSchema = new Schema<IOrganization>(
       type: new mongoose.Schema({ key: { type: String, match: /^\d{4}-\d{2}$/ }, count: { type: Number, min: 0 } }, { _id: false }),
       default: undefined,
     },
+    // Subscriptions phase 3a (src/modules/billing). Set only from Stripe: the customer when the
+    // Owner first checks out, the subscription from the webhook. Holds Stripe ids and dates only.
+    stripeCustomerId: { type: String, match: /^cus_[A-Za-z0-9]{1,250}$/, default: undefined },
+    subscription: {
+      type: new mongoose.Schema({
+        id: { type: String, match: /^sub_[A-Za-z0-9]{1,250}$/, required: true },
+        status: { type: String, match: /^[a-z_]{3,40}$/, required: true },
+        priceId: { type: String, match: /^price_[A-Za-z0-9]{1,250}$/, default: null },
+        interval: { type: String, enum: ["month", "year", null], default: null },
+        currentPeriodEnd: { type: Date, default: null },
+        cancelAtPeriodEnd: { type: Boolean, default: false },
+        lastEventId: { type: String, match: /^evt_[A-Za-z0-9]{1,250}$/, default: null },
+        updatedAt: { type: Date, required: true },
+      }, { _id: false }),
+      default: undefined,
+    },
     verifiedDomains: {
       type: [{ type: String, trim: true, lowercase: true, match: [DOMAIN_PATTERN, "Invalid domain"] }],
       default: [],
@@ -127,6 +158,8 @@ organizationSchema.path("verifiedDomains").validate(
   "Verified domains must be unique",
 );
 organizationSchema.index({ verifiedDomains: 1 });
+// One organization per Stripe customer (subscriptions phase 3a).
+organizationSchema.index({ stripeCustomerId: 1 }, { unique: true, partialFilterExpression: { stripeCustomerId: { $type: "string" } } });
 
 const Organization = mongoose.model<IOrganization>("Organization", organizationSchema);
 export default Organization;
