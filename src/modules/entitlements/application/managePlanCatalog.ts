@@ -12,7 +12,7 @@
 
    A lower limit never takes away what an organization already has: the gates refuse adding more. */
 
-import { FEATURE_KEYS, LIMIT_KEYS, type LimitKey } from "../domain/planCatalog";
+import { FALLBACK_PLAN, FEATURE_KEYS, LIMIT_KEYS, type LimitKey } from "../domain/planCatalog";
 import {
   CatalogEditError,
   diffVersions,
@@ -32,7 +32,7 @@ import {
   type PlanUpdate,
   type PublishMode,
 } from "../domain/planCatalogEdits";
-import { ENFORCED_FEATURES, ENFORCED_LIMITS } from "../domain/planCatalog";
+import { featureModeOf, isEnforcementGate, modeOf, type EnforcementGate, type EnforcementMode } from "../domain/limits";
 import { isPlanStaff, type PlanStaff } from "./manageOrganizationPlans";
 
 export type StoredVersion = {
@@ -87,6 +87,9 @@ export interface PlanCatalogStore {
   recordMove(key: string, version: number, moved: number | null, by: Actor): Promise<void>;
   addCreditRule(rule: Omit<CreditRuleInput, "reason"> & Actor): Promise<string>;
   addModelPrice(price: Omit<ModelPriceInput, "reason"> & Actor): Promise<string>;
+  /** The switch of each check added in phase 2c (migration 070). */
+  enforcement(): Promise<{ gate: EnforcementGate; mode: EnforcementMode; updatedAt: Date | null }[]>;
+  setEnforcement(gate: EnforcementGate, mode: EnforcementMode, by: Actor): Promise<void>;
 }
 
 /** Organizations on a plan, in MongoDB. Customer organizations only; legacy holding tenants are exempt. */
@@ -134,12 +137,24 @@ export const createPlanCatalogManagement = (dependencies: Dependencies) => {
   };
 
   const read = async () => {
-    const [plans, creditRules, modelPrices] = await Promise.all([store.plans(), store.creditRules(), store.modelPrices()]);
+    const [plans, creditRules, modelPrices, switches] = await Promise.all([
+      store.plans(), store.creditRules(), store.modelPrices(), store.enforcement(),
+    ]);
+    const enforcement = new Map(switches.map((entry) => [entry.gate, entry.mode]));
+    // Each registry entry's check: "always" (enforced before 2c), or its switch. A lifetime
+    // proposal allowance is always enforced; the switch governs monthly ones.
     return {
       registry: {
-        limits: LIMIT_KEYS.map((key) => ({ key, enforced: ENFORCED_LIMITS.includes(key) })),
-        features: FEATURE_KEYS.map((key) => ({ key, enforced: ENFORCED_FEATURES.includes(key) })),
+        limits: LIMIT_KEYS.map((key) => {
+          const mode = modeOf(enforcement, key);
+          return { key, mode, enforced: mode === "enforce" || key === "proposals" };
+        }),
+        features: FEATURE_KEYS.map((key) => {
+          const mode = featureModeOf(enforcement, key);
+          return { key, mode, enforced: mode !== "report_only" };
+        }),
       },
+      enforcement: switches,
       plans: [...plans].sort((a, b) => a.sortOrder - b.sortOrder || a.key.localeCompare(b.key)),
       creditRules,
       modelPrices,
@@ -171,8 +186,8 @@ export const createPlanCatalogManagement = (dependencies: Dependencies) => {
       diff,
       organizations: counts,
       overLowered,
-      // Monthly allowances are enforced from phase 2c; until then a monthly version can't be published.
-      publishable: draft.allowancePeriod === "lifetime",
+      // Monthly allowances can be published since phase 2c (migration 070), which counts them.
+      publishable: true,
     };
   };
 
@@ -261,8 +276,8 @@ export const createPlanCatalogManagement = (dependencies: Dependencies) => {
       if (!draft || draft.version !== request.version) {
         throw new CatalogEditError("DRAFT_CHANGED", "The draft changed or was published since you reviewed it. Reload and review it again.", 409);
       }
-      if (draft.allowancePeriod !== "lifetime") {
-        throw new CatalogEditError("MONTHLY_NOT_ENFORCED", "Monthly allowances are enforced from phase 2c; a monthly version can't be published yet.", 409);
+      if (plan.key === FALLBACK_PLAN && draft.allowancePeriod !== "lifetime") {
+        throw new CatalogEditError("FALLBACK_PLAN_REQUIRED", "The free trial keeps a lifetime allowance.", 409);
       }
       // A stored draft is checked again: every registry limit and feature must be set.
       parseCompleteLimits(draft.limits);
@@ -303,6 +318,20 @@ export const createPlanCatalogManagement = (dependencies: Dependencies) => {
       const price = parseModelPrice(record(input), now());
       const id = await store.addModelPrice({ ...price, actor: staff.adminId });
       return { id, catalog: await read() };
+    },
+
+    /** Sets one check's switch: "report_only" (record what it would refuse) or "enforce". */
+    async setEnforcement(staff: PlanStaff, gate: string, input: unknown) {
+      assertStaff(staff);
+      if (!isEnforcementGate(gate)) throw notFound("That check");
+      const fields = record(input);
+      if (fields.mode !== "report_only" && fields.mode !== "enforce") {
+        throw new CatalogEditError("INVALID_CATALOG_EDIT", "mode must be report_only or enforce.", 400);
+      }
+      const reason = parseReason(fields.reason);
+      await store.setEnforcement(gate, fields.mode, { actor: staff.adminId, reason });
+      dependencies.invalidate();
+      return read();
     },
   };
 };

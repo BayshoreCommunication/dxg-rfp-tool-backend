@@ -1,3 +1,7 @@
+import { checkOrganizationLimit } from "../../entitlements/infrastructure/mongoOrganizationLimits";
+import { recordPlanLimitEvents } from "../../entitlements/infrastructure/postgresPlanLimitEvents";
+import { PlanLimitReachedError } from "../../entitlements/domain/plans";
+import type { LimitEvent } from "../../entitlements/domain/limits";
 import mongoose, { type ClientSession } from "mongoose";
 import OrganizationMembership from "../../../../modal/organizationMembershipModel";
 import Proposal from "../../../../modal/proposalsModel";
@@ -140,8 +144,31 @@ export const mongoMembershipStore: MembershipStore = {
 
   async reactivate(input) {
     // Also the way back for a member RFPilot staff deactivated before 2026-11-24: the staff marker
-    // goes with the suspension, so the member's later sessions are the organization's again.
-    const row = await updateVersioned(input, { status: "suspended" }, { $set: { status: "active", suspendedAt: null, activatedAt: new Date(), suspendedByStaff: null } });
+    // goes with the suspension, so the member's later sessions are the organization's again. A
+    // reactivated member takes a seat again, so the seat check runs in the same transaction (phase
+    // 2c); a report_only overage is recorded once it commits, a refusal throws.
+    const session = await mongoose.startSession();
+    let row: MembershipRow | null = null;
+    let overSeats: LimitEvent | null = null;
+    try {
+      await session.withTransaction(async () => {
+        overSeats = await checkOrganizationLimit({
+          organizationId: input.organizationId,
+          key: "seats",
+          session,
+          exceptUserId: input.userId,
+          memberUserMongoId: input.userId,
+        });
+        row = await updateVersioned(input, { status: "suspended" }, { $set: { status: "active", suspendedAt: null, activatedAt: new Date(), suspendedByStaff: null } }, session);
+        if (!row) overSeats = null;
+      });
+    } catch (error) {
+      if (error instanceof PlanLimitReachedError && error.event) await recordPlanLimitEvents([error.event]);
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+    if (overSeats) await recordPlanLimitEvents([overSeats]);
     return row ? ((await withUser(row)) as MemberRecord) : "stale";
   },
 

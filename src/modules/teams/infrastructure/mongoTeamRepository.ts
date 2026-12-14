@@ -1,4 +1,8 @@
 import mongoose from "mongoose";
+import { checkOrganizationLimit } from "../../entitlements/infrastructure/mongoOrganizationLimits";
+import { recordPlanLimitEvents } from "../../entitlements/infrastructure/postgresPlanLimitEvents";
+import { PlanLimitReachedError } from "../../entitlements/domain/plans";
+import type { LimitEvent } from "../../entitlements/domain/limits";
 import Team from "../../../../modal/teamModel";
 import TeamMembership from "../../../../modal/teamMembershipModel";
 import OrganizationMembership from "../../../../modal/organizationMembershipModel";
@@ -26,12 +30,25 @@ export const mongoTeamRepository: TeamRepository = {
     return team ? toRecord(team) : null;
   },
 
+  // The team check (subscriptions phase 2c) runs in the transaction that creates the team: a
+  // report_only overage is recorded once it commits, a refusal (enforce) throws PlanLimitReachedError.
   async create({ organizationId, name, createdBy }) {
+    const session = await mongoose.startSession();
+    let overTeams: LimitEvent | null = null;
     try {
-      return toRecord((await Team.create({ organizationId, name, createdBy })).toObject());
+      const created = await session.withTransaction(async () => {
+        overTeams = await checkOrganizationLimit({ organizationId, key: "teams", session, memberUserMongoId: createdBy });
+        const [team] = await Team.create([{ organizationId, name, createdBy }], { session });
+        return team.toObject();
+      });
+      if (overTeams) await recordPlanLimitEvents([overTeams]);
+      return toRecord(created as TeamDocument);
     } catch (error) {
       if (isDuplicateKey(error)) return "duplicate";
+      if (error instanceof PlanLimitReachedError && error.event) await recordPlanLimitEvents([error.event]);
       throw error;
+    } finally {
+      await session.endSession();
     }
   },
 

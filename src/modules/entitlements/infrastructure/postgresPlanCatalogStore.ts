@@ -1,3 +1,4 @@
+import { isEnforcementGate, type EnforcementGate, type EnforcementMode } from "../domain/limits";
 import type { PoolClient } from "pg";
 import { withPostgresTransaction } from "../../../../config/postgres";
 import { CatalogEditError } from "../domain/planCatalogEdits";
@@ -146,5 +147,18 @@ export const postgresPlanCatalogStore: PlanCatalogStore = {
       [price.provider, price.model, price.inputMicrosPerMillion, price.outputMicrosPerMillion, price.effectiveFrom, price.actor, price.reason],
     ));
     return result.rows[0].id;
+  },
+
+  async enforcement() {
+    const rows = await run((c) => c.query<{ gate: string; mode: string; updated_at: Date | null }>(
+      "SELECT gate, mode, updated_at FROM rfpilot.plan_enforcement WHERE organization_id IS NULL ORDER BY gate",
+    ));
+    return rows.rows
+      .filter((row) => isEnforcementGate(row.gate))
+      .map((row) => ({ gate: row.gate as EnforcementGate, mode: (row.mode === "enforce" ? "enforce" : "report_only") as EnforcementMode, updatedAt: row.updated_at }));
+  },
+
+  async setEnforcement(gate, mode, { actor, reason }) {
+    await run((c) => c.query("SELECT rfpilot.catalog_set_enforcement($1,$2,$3,$4)", [gate, mode, actor, reason]));
   },
 };

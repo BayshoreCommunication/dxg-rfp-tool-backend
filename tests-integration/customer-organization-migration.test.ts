@@ -138,6 +138,9 @@ after(async () => {
   await ownerPool?.end();
   const pool = postgresPool();
   for (const t of ownedTables) await pool.query(`ALTER TABLE rfpilot."${t}" OWNER TO postgres`).catch(() => undefined);
+  // The probe got EXECUTE on every function for the run; take it back, so later suites (the catalog
+  // function grants in tenant-rls-alignment) see only the grants migrations make.
+  await pool.query(`REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA rfpilot FROM ${OWNER_ROLE}`).catch(() => undefined);
   await disconnectMongo();
   await closePostgres();
   await closeSecurityRateLimitRedis();

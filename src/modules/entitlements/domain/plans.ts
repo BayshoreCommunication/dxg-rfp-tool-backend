@@ -4,16 +4,18 @@
    and every gated route, so a client can't unlock anything by skipping a screen. */
 
 import {
-  ENFORCED_FEATURES,
   FALLBACK_PLAN,
   builtInCatalog,
   type CatalogPlan,
   type FeatureKey,
+  type LimitKey,
   type PlanCatalog,
 } from "./planCatalog";
+import { ALWAYS_ENFORCED_FEATURES, modeOf, periodKey, type LimitEvent } from "./limits";
 
-/** Features the server checks today, as the entitlements response reports them. */
-export const PLAN_FEATURES = ENFORCED_FEATURES;
+/** The features the entitlements response reports (unchanged since ORG-601; the features added
+    to the checks in phase 2c are reported by their routes' refusals). */
+export const PLAN_FEATURES = ALWAYS_ENFORCED_FEATURES;
 export type PlanFeature = FeatureKey;
 
 /** A plan key from the catalog. */
@@ -40,7 +42,10 @@ export type OrganizationPlanState = {
   plan?: string | null;
   /** The plan version the organization is held on; absent means the plan's latest version. */
   planVersion?: number | null;
+  /** Lifetime count: never decremented, kept for reporting and lifetime allowances. */
   proposalsCreated?: number | null;
+  /** The count for a monthly allowance: the month (UTC, "YYYY-MM") it counts, and the count. */
+  proposalPeriod?: { key?: string | null; count?: number | null } | null;
 };
 
 /** An absent or unknown plan is the free trial: an unrecognized value never unlocks anything. */
@@ -70,9 +75,24 @@ const createdCount = (organization: OrganizationPlanState): number =>
 export const proposalLimitOf = (organization: OrganizationPlanState, source?: CatalogSource): number | null =>
   isPlanExempt(organization) ? null : planOf(organization, source).limits.proposals;
 
-export const canCreateProposal = (organization: OrganizationPlanState, source?: CatalogSource): boolean => {
-  const limit = proposalLimitOf(organization, source);
-  return limit === null || createdCount(organization) < limit;
+/** Proposals counted against the plan's allowance: this month's for a monthly allowance (none yet
+    when the stored count is for an earlier month), else every proposal ever created. */
+export const proposalsUsedOf = (organization: OrganizationPlanState, source?: CatalogSource, at: Date = new Date()): number => {
+  if (planOf(organization, source).allowancePeriod !== "monthly") return createdCount(organization);
+  const period = organization.proposalPeriod;
+  const count = period?.key === periodKey(at) && typeof period.count === "number" && period.count > 0 ? Math.floor(period.count) : 0;
+  return count;
+};
+
+/** Whether the next proposal is refused: a lifetime allowance always (enforced since ORG-601); a
+    monthly one only while staff have the proposals check on enforce. */
+export const canCreateProposal = (organization: OrganizationPlanState, source?: CatalogSource, at: Date = new Date()): boolean => {
+  const catalog = resolveCatalog(source);
+  const limit = proposalLimitOf(organization, catalog);
+  if (limit === null) return true;
+  const plan = planOf(organization, catalog);
+  if (plan.allowancePeriod === "monthly" && modeOf(catalog.enforcement, "proposals") !== "enforce") return true;
+  return proposalsUsedOf(organization, catalog, at) < limit;
 };
 
 export const hasFeature = (
@@ -92,7 +112,7 @@ export type EntitlementSummary = {
 export const entitlementsOf = (organization: OrganizationPlanState, source?: CatalogSource): EntitlementSummary => {
   const catalog = resolveCatalog(source);
   const limit = proposalLimitOf(organization, catalog);
-  const created = createdCount(organization);
+  const created = proposalsUsedOf(organization, catalog);
   return {
     plan: planIdOf(organization, catalog),
     exempt: isPlanExempt(organization),
@@ -120,11 +140,44 @@ export const PLAN_LIMIT_REACHED = "PLAN_LIMIT_REACHED";
 export const PLAN_FEATURE_LOCKED = "PLAN_FEATURE_LOCKED";
 export const PLAN_ERROR_STATUS = 403;
 
+const NOUNS: Record<LimitKey, [string, string]> = {
+  proposals: ["proposal", "proposals"],
+  aiCredits: ["AI credit", "AI credits"],
+  seats: ["seat", "seats"],
+  teams: ["team", "teams"],
+};
+const limitMessage = (key: LimitKey, limit: number, used: number, period: string | null): string => {
+  const [one, many] = NOUNS[key];
+  const noun = `${limit} ${limit === 1 ? one : many}`;
+  const when = period && period !== "lifetime" ? " this month" : "";
+  switch (key) {
+    case "proposals":
+      return `Your plan includes ${noun}${when} and your organization has created ${used}. Contact us to upgrade.`;
+    case "aiCredits":
+      return `Your organization has used the ${noun} its plan includes${when}. Contact us to upgrade or buy more credits.`;
+    case "seats":
+      return `Your plan includes ${noun} and all of them are in use. Contact us to upgrade.`;
+    case "teams":
+      return `Your plan includes ${noun} and your organization has ${used}. Contact us to upgrade.`;
+  }
+};
+
+/* One refusal for every limit. `limit` and `created` keep their ORG-601 meaning for proposals (the
+   allowance and the count) and carry the same numbers for the other limits; `limitKey` says which
+   limit, and `period` which period it counts ("YYYY-MM", or "lifetime"). */
 export class PlanLimitReachedError extends Error {
+  /** What the refusing check records (rfpilot.plan_limit_events), once its transaction is over. */
+  event?: LimitEvent;
   readonly status = PLAN_ERROR_STATUS;
   readonly code = PLAN_LIMIT_REACHED;
-  constructor(readonly plan: PlanId, readonly limit: number, readonly created: number) {
-    super(`Your plan includes ${limit} ${limit === 1 ? "proposal" : "proposals"} and your organization has created ${created}. Contact us to upgrade.`);
+  constructor(
+    readonly plan: PlanId,
+    readonly limit: number,
+    readonly created: number,
+    readonly limitKey: LimitKey = "proposals",
+    readonly period: string | null = null,
+  ) {
+    super(limitMessage(limitKey, limit, created, period));
     this.name = "PlanLimitReachedError";
   }
 }

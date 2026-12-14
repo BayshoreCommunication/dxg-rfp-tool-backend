@@ -1,3 +1,4 @@
+import { PlanLimitReachedError } from "../entitlements/domain/plans";
 import crypto from "node:crypto";
 import OpenAI from "openai";
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses";
@@ -591,7 +592,20 @@ export class OpenAiAssistantProvider
           provider: "openai",
           model: configured.config.model,
         });
-      } catch {
+      } catch (error) {
+        // The organization has used the AI credits its plan includes and the credit check is on
+        // enforce (subscriptions phase 2c): said plainly, not as a provider failure.
+        if (error instanceof PlanLimitReachedError) {
+          yield {
+            type: "failed",
+            providerResponseId: null,
+            model: configured.config.model,
+            code: "PLAN_LIMIT_REACHED",
+            message: error.message,
+            retryable: false,
+          };
+          return;
+        }
         yield {
           type: "failed",
           providerResponseId: null,

@@ -54,6 +54,7 @@ export const createAdminPlanCatalogController = (management: PlanCatalogManageme
     moveOrganizations: handle((req) => management.moveOrganizations(staffFrom(req), key(req), body(req))),
     addCreditRule: handle((req) => management.addCreditRule(staffFrom(req), body(req))),
     addModelPrice: handle((req) => management.addModelPrice(staffFrom(req), body(req))),
+    setEnforcement: handle((req) => management.setEnforcement(staffFrom(req), String(req.params.gate), body(req))),
   };
 };
 

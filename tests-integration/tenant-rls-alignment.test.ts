@@ -19,12 +19,18 @@ const PLATFORM_READ_TABLES = [
 // Global configuration rows (organization_id NULL) every organization reads; only migrations write them.
 const GLOBAL_READ_TABLES = ['ai_kill_switches', 'ai_provider_policies'];
 // Usage rates (migration 066): tenants read platform rows and their own, and write none.
-const RATE_TABLES = ['ai_model_prices', 'credit_rules', 'plan_versions', 'plans'];
+// plan_enforcement (070): the switch of each plan check, platform rows read like the catalog.
+const RATE_TABLES = ['ai_model_prices', 'credit_rules', 'plan_enforcement', 'plan_versions', 'plans'];
 
 // Migration 069: the staff catalog writer (a NOLOGIN role only migration 069's functions run as)
 // may add and change platform rows of the catalog and rates, and nothing else.
 const CATALOG_WRITER = '{rfpilot_catalog_writer}';
 const CATALOG_WRITER_POLICIES: Record<string, { cmd: string; qual: string | null; check: string | null }[]> = {
+  // Migration 070: the writer reads and changes a switch's mode; it never adds or removes one.
+  plan_enforcement: [
+    { cmd: 'SELECT', qual: '(organization_id IS NULL)', check: null },
+    { cmd: 'UPDATE', qual: '(organization_id IS NULL)', check: '(organization_id IS NULL)' },
+  ],
   plans: [
     { cmd: 'SELECT', qual: '(organization_id IS NULL)', check: null },
     { cmd: 'INSERT', qual: null, check: '(organization_id IS NULL)' },
@@ -140,7 +146,9 @@ test('every policy is the tenant policy, the platform corpus read, or a global c
   const unexpected = policies.filter((p) => {
     if (p.table === 'organizations') return !(
       (p.cmd === 'ALL' && p.qual === '((external_mongo_id)::text = (rfpilot.current_organization_mongo_id())::text)' && p.check === p.qual) ||
-      (p.cmd === 'SELECT' && p.qual === 'is_platform'));
+      (p.cmd === 'SELECT' && p.qual === 'is_platform') ||
+      // Migration 070: a tenant reads its own row by its Postgres id too (the AI credit check).
+      (p.cmd === 'SELECT' && p.qual === '(id = rfpilot.current_organization_id())' && p.check === null));
     if (p.cmd === 'ALL' && p.qual === TENANT && p.check === TENANT) return false;
     if (p.cmd === 'SELECT' && p.qual === PLATFORM && p.check === null && PLATFORM_READ_TABLES.includes(p.table)) return false;
     // Global rows are readable; writes stay with the tenant's own rows (migration 065).
@@ -199,7 +207,8 @@ test('the catalog writer functions run as the writer with a pinned search path, 
   )).rows;
   assert.deepEqual(functions.map((f) => f.name), [
     'catalog_add_credit_rule', 'catalog_add_model_price', 'catalog_check_version', 'catalog_create_plan', 'catalog_discard_draft',
-    'catalog_history', 'catalog_publish', 'catalog_record', 'catalog_record_move', 'catalog_save_draft', 'catalog_update_plan',
+    'catalog_history', 'catalog_publish', 'catalog_record', 'catalog_record_move', 'catalog_save_draft', 'catalog_set_enforcement',
+    'catalog_update_plan',
   ]);
   for (const f of functions) {
     assert.equal(f.owner, 'rfpilot_catalog_writer', f.name);
@@ -219,6 +228,6 @@ test('the catalog writer functions run as the writer with a pinned search path, 
   )).rows.map((r) => r.grant);
   assert.deepEqual(grants, [
     'ai_model_prices:INSERT,SELECT', 'catalog_changes:INSERT,SELECT', 'credit_rules:INSERT,SELECT',
-    'plan_versions:DELETE,INSERT,SELECT,UPDATE', 'plans:DELETE,INSERT,SELECT,UPDATE',
-  ], 'the writer can touch these five platform tables and nothing else');
+    'plan_enforcement:SELECT,UPDATE', 'plan_versions:DELETE,INSERT,SELECT,UPDATE', 'plans:DELETE,INSERT,SELECT,UPDATE',
+  ], 'the writer can touch these six platform tables and nothing else');
 });
