@@ -1,4 +1,4 @@
-// Stripe billing (subscriptions phase 3a, migration 071) against the real databases under the API's
+// Stripe billing (subscriptions phases 3a and 3b, migrations 071 and 072) against the real databases under the API's
 // own role. Stripe itself is a fake: no network call is made. Webhooks are signed locally and
 // checked by Stripe's own signature code. Uses its own plan key, retired afterwards.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import Organization from "../modal/organizationModel";
 import SecurityAuditEvent from "../modal/securityAuditEventModel";
 import { createBilling } from "../src/modules/billing/application/billing";
 import { mongoBillingOrganizations } from "../src/modules/billing/infrastructure/mongoBillingOrganizations";
-import { postgresBillingEvents, postgresBillingPrices } from "../src/modules/billing/infrastructure/postgresBilling";
+import { postgresBillingEvents, postgresBillingPrices, postgresBillingSettings } from "../src/modules/billing/infrastructure/postgresBilling";
 import { createStripeGateway, type BillingGateway, type GatewaySubscription } from "../src/modules/billing/infrastructure/stripeGateway";
 import { organizationPlanManagement } from "../src/modules/entitlements/composition";
 import { FEATURE_KEYS, type FeatureKey } from "../src/modules/entitlements/domain/planCatalog";
@@ -32,6 +32,7 @@ let admin: Pool;
 let a: Tenant;
 let b: Tenant;
 let current: GatewaySubscription | null = null;
+let clock = new Date();
 const created: string[] = [];
 
 const signer = createStripeGateway({ secretKey: "sk_test_integration", webhookSecret: SECRET, livemode: false }, new Stripe("sk_test_integration"));
@@ -46,15 +47,18 @@ const gateway: BillingGateway = {
   async createPortal() { return { url: "https://billing.stripe.test/p" }; },
   async hasLiveSubscription() { return false; },
   async retrieveSubscription(id) { return current && current.id === id ? current : null; },
+  async oldestOpenInvoice() { return null; },
 };
 const billing = createBilling({
   gateway: () => gateway,
   organizations: mongoBillingOrganizations,
   prices: postgresBillingPrices,
   events: postgresBillingEvents,
+  settings: postgresBillingSettings,
   catalog: () => planCatalog(),
   frontendUrl: "https://app.example.test",
   log: () => undefined,
+  now: () => clock,
 });
 
 let serial = 0;
@@ -188,4 +192,58 @@ test("an event naming another organization's customer changes nothing anywhere",
   assert.equal((await Organization.findById(b.organizationMongoId).lean())?.plan, "free_trial");
   const recorded = await admin.query("SELECT count(*)::int AS n FROM rfpilot.billing_events WHERE stripe_event_id = $1", [event.id]);
   assert.equal(recorded.rows[0].n, 0, "an unmatched event isn't stored under any organization");
+});
+
+test("phase 3b: a failed payment keeps the plan for the grace period set in the catalog, then the hourly check ends it", async () => {
+  const graceBefore = await postgresBillingSettings.graceDays();
+  try {
+    // The API's role changes the setting only through the catalog writer's function, with a reason.
+    const direct = await postgresPool().query("UPDATE rfpilot.billing_settings SET value = 1").catch((error: Error) => error);
+    assert.ok(direct instanceof Error ? /permission denied|row-level security/.test(direct.message) : direct.rowCount === 0, "a direct write changes nothing");
+    assert.equal(await postgresBillingSettings.graceDays(), graceBefore);
+    await assert.rejects(postgresBillingSettings.setGraceDays(61, ACTOR.actor, "too long"), { code: "INVALID_GRACE_DAYS" });
+    await postgresBillingSettings.setGraceDays(3, ACTOR.actor, `integration grace ${tag}`);
+    assert.equal(await postgresBillingSettings.graceDays(), 3);
+    const change = await admin.query("SELECT detail FROM rfpilot.catalog_changes WHERE action = 'billing_setting_changed' AND reason = $1", [`integration grace ${tag}`]);
+    assert.deepEqual(change.rows.map((row) => row.detail.to), [3]);
+
+    await Organization.updateOne({ _id: b.organizationMongoId }, { $set: { stripeCustomerId: `cus_${tag}b` } });
+    current = {
+      id: `sub_${tag}b`, customer: `cus_${tag}b`, status: "active", metadata: { organizationId: b.organizationMongoId },
+      priceId: `price_${tag}month`, interval: "month", currentPeriodEnd: null, cancelAtPeriodEnd: false, livemode: false,
+    };
+    const start = new Date();
+    clock = start;
+    const subscribed = signed("customer.subscription.created", { id: current.id, object: "subscription" });
+    assert.equal((await billing.webhook(subscribed.body, subscribed.header)).outcome, "applied");
+    current = { ...current, status: "past_due" };
+    const failed = signed("invoice.payment_failed", { id: `in_${tag}`, parent: { subscription_details: { subscription: current.id } } });
+    assert.equal((await billing.webhook(failed.body, failed.header)).outcome, "applied");
+    let org = await Organization.findById(b.organizationMongoId).lean();
+    assert.equal(org?.plan, KEY, "the plan stays during the grace period");
+    assert.equal(org?.billingStatus, "past_due");
+    assert.equal(org?.subscription?.pastDueSince?.getTime(), start.getTime());
+
+    clock = new Date(start.getTime() + 2 * 86400_000);
+    await billing.sweepGrace();
+    assert.equal((await Organization.findById(b.organizationMongoId).lean())?.plan, KEY, "two days in: still within three");
+
+    clock = new Date(start.getTime() + 3 * 86400_000);
+    await billing.sweepGrace();
+    org = await Organization.findById(b.organizationMongoId).lean();
+    assert.equal(org?.plan, "free_trial", "past the grace period: free trial");
+    assert.equal(org?.subscription?.lastEventId, failed.id, "the hourly check keeps the last Stripe event it had");
+    const audit = await SecurityAuditEvent.findOne({ organizationId: b.organizationMongoId, reason: "stripe_grace_sweep" }).lean();
+    assert.equal((audit?.metadata as Record<string, unknown>)?.toPlan, "free_trial", "the fallback is in the plan history");
+
+    // The nightly check finds the payment Stripe took and restores the plan.
+    current = { ...current, status: "active" };
+    await billing.reconcile();
+    org = await Organization.findById(b.organizationMongoId).lean();
+    assert.equal(org?.plan, KEY);
+    assert.equal(org?.subscription?.pastDueSince, null);
+  } finally {
+    clock = new Date();
+    await postgresBillingSettings.setGraceDays(graceBefore, ACTOR.actor, "integration grace restored");
+  }
 });

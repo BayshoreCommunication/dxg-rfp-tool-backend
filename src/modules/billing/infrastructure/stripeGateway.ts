@@ -115,6 +115,11 @@ export const createStripeGateway = (config: StripeConfig, client?: Stripe): Bill
         throw error;
       }
     },
+    async oldestOpenInvoice(subscriptionId) {
+      const open = await stripe.invoices.list({ subscription: subscriptionId, status: "open", limit: 100 });
+      const created = open.data.map((invoice) => invoice.created).filter((value) => typeof value === "number");
+      return created.length > 0 ? Math.min(...created) : null;
+    },
     verifyEvent(rawBody, signature) {
       if (!signature) throw new BillingError("WEBHOOK_SIGNATURE_INVALID", "Missing Stripe signature.", 400);
       let event: Stripe.Event;

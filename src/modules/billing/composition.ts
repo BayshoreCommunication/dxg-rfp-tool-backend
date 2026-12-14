@@ -1,7 +1,7 @@
 import { planCatalog } from "../entitlements/infrastructure/postgresPlanCatalog";
 import { createBilling } from "./application/billing";
 import { mongoBillingOrganizations } from "./infrastructure/mongoBillingOrganizations";
-import { postgresBillingEvents, postgresBillingPrices } from "./infrastructure/postgresBilling";
+import { postgresBillingEvents, postgresBillingPrices, postgresBillingSettings } from "./infrastructure/postgresBilling";
 import { createStripeGateway, stripeConfigFrom, type BillingGateway } from "./infrastructure/stripeGateway";
 
 /* Stripe is set up from the environment on first use. With no STRIPE_SECRET_KEY, billing answers
@@ -28,6 +28,7 @@ export const billing = createBilling({
   organizations: mongoBillingOrganizations,
   prices: postgresBillingPrices,
   events: postgresBillingEvents,
+  settings: postgresBillingSettings,
   catalog: () => planCatalog(),
   frontendUrl,
 });

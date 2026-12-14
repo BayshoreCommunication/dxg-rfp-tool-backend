@@ -40,6 +40,9 @@ export type BillingGateway = {
   hasLiveSubscription(customerId: string): Promise<boolean>;
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   retrieveSubscription(id: string): Promise<GatewaySubscription | null>;
+  /** When the oldest unpaid (open) invoice of a subscription was created, in Unix seconds, or null
+      when none is open. The grace period after a failed payment counts from it (phase 3b). */
+  oldestOpenInvoice(subscriptionId: string): Promise<number | null>;
   /** Checks the signature and returns the event, or throws BillingError WEBHOOK_SIGNATURE_INVALID. */
   verifyEvent(rawBody: Buffer, signature: string | undefined): GatewayEvent;
 };

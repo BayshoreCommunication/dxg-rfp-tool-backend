@@ -236,6 +236,39 @@ export const runDomainVerificationSweep = async () => {
   }
 };
 
+// Subscriptions phase 3b. Hourly: organizations past their grace period after a failed payment;
+// and, when the last full check finished over 23 hours ago (so a worker restarted more often than
+// daily still runs it), every live subscription. Both re-read Stripe; with Stripe not set up they
+// do nothing. A run still going (Stripe slow) isn't started twice. Counts only: never customer or
+// card details.
+let billingRunning = false;
+let lastReconciledAt = 0;
+export const runBillingChecks = async () => {
+  if (billingRunning) return;
+  billingRunning = true;
+  try {
+    const { billing } = await import("../src/modules/billing/composition");
+    for (const kind of ["grace", "reconcile"] as const) {
+      if (kind === "reconcile" && Date.now() - lastReconciledAt <= 23 * 60 * 60 * 1000) continue;
+      try {
+        const result = kind === "grace" ? await billing.sweepGrace() : await billing.reconcile();
+        if (kind === "reconcile") lastReconciledAt = Date.now();
+        if (result.checked > 0) {
+          console.log(`[Cron] Billing ${kind}: ${result.checked} checked, ${result.applied} updated, ${result.unchanged} unchanged, ${result.failed} failed${result.stopped ? ", stopped after repeated failures" : ""}`);
+        }
+      } catch (error) {
+        const code = (error as { code?: unknown })?.code;
+        if (code === "BILLING_NOT_CONFIGURED") return;
+        console.error(`[Cron] Billing ${kind} failed`, typeof code === "string" ? code : (error as { name?: unknown })?.name ?? "unknown");
+      }
+    }
+  } catch {
+    console.error("[Cron] Billing checks failed");
+  } finally {
+    billingRunning = false;
+  }
+};
+
 export const startCronJobs = () => {
   // Run once immediately on startup
   runExpirationCheck();
@@ -276,6 +309,16 @@ export const startCronJobs = () => {
   setInterval(() => {
     void runDomainVerificationSweep();
   }, 15 * 60 * 1000);
+
+  // An organization past its grace period falls back within the hour; every subscription is
+  // compared with Stripe once a day, so a lost webhook is caught.
+  // Starts a few minutes after the worker, so a deploy doesn't add Stripe calls to its own start.
+  setTimeout(() => {
+    void runBillingChecks();
+  }, 5 * 60 * 1000);
+  setInterval(() => {
+    void runBillingChecks();
+  }, 60 * 60 * 1000);
 
   // Read-only, so it also runs on startup and gives a deploy an immediate reading.
   void runOrphanedProposalCheck();

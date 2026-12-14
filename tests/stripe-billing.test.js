@@ -45,6 +45,8 @@ const setup = (options = {}) => {
   const events = new Map();
   const real = createStripeGateway({ secretKey: "sk_test_unit", webhookSecret: WEBHOOK_SECRET, livemode: false }, new Stripe("sk_test_unit"));
   let sub = options.subscription === undefined ? subscription() : options.subscription;
+  const clock = { now: options.now ?? new Date("2026-12-14T12:00:00Z") };
+  let graceDays = options.graceDays ?? 7;
   const gateway = {
     livemode: false,
     verifyEvent: real.verifyEvent,
@@ -55,13 +57,22 @@ const setup = (options = {}) => {
     async createCheckout(input) { calls.push(["createCheckout", input]); return { url: "https://checkout.stripe.test/s" }; },
     async createPortal(input) { calls.push(["createPortal", input]); return { url: "https://billing.stripe.test/p" }; },
     async hasLiveSubscription(customerId) { calls.push(["hasLiveSubscription", customerId]); return options.stripeHasLive === true; },
-    async retrieveSubscription(id) { calls.push(["retrieveSubscription", id]); return sub && sub.id === id ? sub : null; },
+    async retrieveSubscription(id) {
+      calls.push(["retrieveSubscription", id]);
+        return sub && sub.id === id ? sub : null;
+    },
+    async oldestOpenInvoice(id) { calls.push(["oldestOpenInvoice", id]); return options.openInvoiceSince ?? null; },
   };
   const billing = createBilling({
     gateway: () => (options.noGateway ? null : gateway),
     catalog: async () => catalog(),
     frontendUrl: "https://app.example.test/",
     log: () => undefined,
+    now: () => clock.now,
+    settings: {
+      async graceDays() { return graceDays; },
+      async setGraceDays(days, actor, reason) { calls.push(["setGraceDays", days, actor, reason]); graceDays = days; },
+    },
     organizations: {
       async find(id) { return id === ORG ? { ...organization } : null; },
       async setCustomer(id, customerId) {
@@ -74,8 +85,14 @@ const setup = (options = {}) => {
         if (id !== ORG || organization.stripeCustomerId !== customerId) return null;
         const fromPlan = organization.plan;
         if (update.plan) organization.plan = update.plan.key;
-        organization.subscription = { id: update.subscription.id, status: update.subscription.status };
+        organization.subscription = { id: update.subscription.id, status: update.subscription.status, pastDueSince: update.subscription.pastDueSince };
+        organization.billingStatus = update.billingStatus;
         return { fromPlan, toPlan: organization.plan };
+      },
+      async withSubscription(query) {
+        calls.push(["withSubscription", query]);
+        if (query.afterId || !organization.subscription) return [];
+        return [{ id: ORG, subscriptionId: organization.subscription.id }];
       },
     },
     prices: {
@@ -107,7 +124,7 @@ const setup = (options = {}) => {
       },
     },
   });
-  return { billing, calls, organization, events, setSubscription: (value) => { sub = value; } };
+  return { billing, calls, organization, events, clock, setSubscription: (value) => { sub = value; } };
 };
 
 let eventSerial = 0;
@@ -381,4 +398,140 @@ test("review fixes: archived Stripe price; webhooks run under the subscription l
   const notReady = setup({ notReady: true });
   const queued = signed("customer.subscription.updated", { id: "sub_A1" });
   assert.deepEqual(await notReady.billing.webhook(queued.body, queued.header), { outcome: "ignored", detail: "organization_not_ready" });
+});
+
+// ---- Phase 3b: failed payments (D7) ----
+const DAY = 24 * 60 * 60 * 1000;
+
+test("grace: a failed payment keeps the plan for the grace period, counted from the first one seen; then the free trial; paying restores the plan", async () => {
+  const t = setup({ organization: { plan: "starter", subscription: { id: "sub_A1", status: "active", pastDueSince: null } } });
+  const start = t.clock.now;
+  t.setSubscription(subscription({ status: "past_due" }));
+  const failed = signed("invoice.payment_failed", { id: "in_f1", parent: { subscription_details: { subscription: "sub_A1" } } });
+  assert.equal((await t.billing.webhook(failed.body, failed.header)).outcome, "applied");
+  assert.equal(t.organization.plan, "starter", "the plan stays during the grace period");
+  assert.equal(t.organization.billingStatus, "past_due");
+  assert.equal(t.organization.subscription.pastDueSince.getTime(), start.getTime());
+
+  t.clock.now = new Date(start.getTime() + 6 * DAY);
+  const retry = signed("invoice.payment_failed", { id: "in_f2", parent: { subscription_details: { subscription: "sub_A1" } } });
+  await t.billing.webhook(retry.body, retry.header);
+  assert.equal(t.organization.plan, "starter");
+  assert.equal(t.organization.subscription.pastDueSince.getTime(), start.getTime(), "a later failure doesn't restart the grace period");
+
+  t.clock.now = new Date(start.getTime() + 7 * DAY);
+  const sweep = await t.billing.sweepGrace();
+  assert.deepEqual(sweep, { checked: 1, applied: 1, unchanged: 0, failed: 0, stopped: false });
+  const query = t.calls.find(([name]) => name === "withSubscription")[1];
+  assert.equal(query.pastDueBefore.getTime(), start.getTime(), "the sweep asks for organizations past due since before now minus 7 days");
+  assert.equal(t.organization.plan, "free_trial", "the grace period is over: free trial, no data removed");
+  assert.equal(t.organization.billingStatus, "past_due");
+
+  t.setSubscription(subscription({ status: "active" }));
+  const paid = signed("invoice.paid", { id: "in_p1", parent: { subscription_details: { subscription: "sub_A1" } } });
+  await t.billing.webhook(paid.body, paid.header);
+  assert.equal(t.organization.plan, "starter", "paying again restores the plan");
+  assert.equal(t.organization.subscription.pastDueSince, null);
+  const last = t.calls.filter(([name]) => name === "apply").at(-1)[3];
+  assert.equal(last.source, "stripe_webhook");
+});
+
+test("grace: zero days ends the plan at the first failed payment; the sweep re-reads Stripe and a payment made meanwhile wins", async () => {
+  const zero = setup({ graceDays: 0, organization: { plan: "starter" } });
+  zero.setSubscription(subscription({ status: "unpaid" }));
+  const failed = signed("customer.subscription.updated", { id: "sub_A1" });
+  await zero.billing.webhook(failed.body, failed.header);
+  assert.equal(zero.organization.plan, "free_trial");
+
+  const since = new Date("2026-12-01T00:00:00Z");
+  const paidMeanwhile = setup({ organization: { plan: "starter", subscription: { id: "sub_A1", status: "past_due", pastDueSince: since } } });
+  paidMeanwhile.setSubscription(subscription({ status: "active" }));
+  const result = await paidMeanwhile.billing.sweepGrace();
+  assert.equal(result.applied, 1);
+  assert.equal(paidMeanwhile.organization.plan, "starter", "Stripe says paid: the plan stays");
+  const update = paidMeanwhile.calls.find(([name]) => name === "apply")[3];
+  assert.equal(update.source, "grace_sweep");
+  assert.equal(update.eventId, null);
+  assert.deepEqual(paidMeanwhile.calls.filter(([name]) => name !== "withSubscription").map(([name]) => name).slice(0, 3), ["serialize", "retrieveSubscription", "apply"], "under the subscription lock");
+});
+
+test("reconciliation: every stored subscription is re-read; a missed cancellation is caught; one failure doesn't stop the run; no Stripe means nothing runs", async () => {
+  const missed = setup({ organization: { plan: "starter", subscription: { id: "sub_A1", status: "active", pastDueSince: null } } });
+  missed.setSubscription(subscription({ status: "canceled" }));
+  assert.deepEqual(await missed.billing.reconcile(), { checked: 1, applied: 1, unchanged: 0, failed: 0, stopped: false });
+  assert.equal(missed.organization.plan, "free_trial");
+  assert.equal(missed.calls.find(([name]) => name === "withSubscription")[1].pastDueBefore, undefined);
+
+  const broken = setup({ notReady: true, organization: { subscription: { id: "sub_A1", status: "active", pastDueSince: null } } });
+  assert.deepEqual(await broken.billing.reconcile(), { checked: 1, applied: 0, unchanged: 0, failed: 1, stopped: false });
+
+  const foreign = setup({ organization: { subscription: { id: "sub_A1", status: "active", pastDueSince: null } } });
+  foreign.setSubscription(subscription({ metadata: { organizationId: OTHER } }));
+  assert.deepEqual(await foreign.billing.reconcile(), { checked: 1, applied: 0, unchanged: 1, failed: 0, stopped: false }, "a subscription naming another organization changes nothing");
+
+  await assert.rejects(setup({ noGateway: true }).billing.reconcile(), { code: "BILLING_NOT_CONFIGURED" });
+});
+
+test("grace setting: staff only, a reason, 0 to 60 whole days; routes and cron jobs are wired", async () => {
+  const t = setup();
+  await assert.rejects(t.billing.graceDays({ ...STAFF, accountType: "user" }), { code: "FORBIDDEN" });
+  assert.deepEqual(await t.billing.graceDays(STAFF), { graceDays: 7 });
+  await assert.rejects(t.billing.setGraceDays(STAFF, { graceDays: 10 }), { code: "INVALID_CATALOG_EDIT" });
+  for (const bad of [-1, 61, 2.5, "10", null]) {
+    await assert.rejects(t.billing.setGraceDays(STAFF, { graceDays: bad, reason: "policy change" }), { code: "INVALID_GRACE_DAYS" });
+  }
+  assert.deepEqual(await t.billing.setGraceDays(STAFF, { graceDays: 14, reason: "policy change" }), { graceDays: 14 });
+  assert.deepEqual(t.calls.find(([name]) => name === "setGraceDays"), ["setGraceDays", 14, STAFF.adminId, "policy change"]);
+
+  const route = fs.readFileSync(path.join(root, "routes/adminPlanCatalogRoute.ts"), "utf8");
+  assert.match(route, /router\.get\("\/admin\/plan-catalog\/billing\/grace-days", authenticate, staffOnly,/);
+  assert.match(route, /router\.put\("\/admin\/plan-catalog\/billing\/grace-days", authenticate, staffOnly, catalogWrites,/);
+  const cron = fs.readFileSync(path.join(root, "utils/cronJobs.ts"), "utf8");
+  assert.match(cron, /runBillingChecks\(\);\s*\}, 60 \* 60 \* 1000\)/, "hourly");
+  assert.match(cron, /runBillingChecks\(\);\s*\}, 5 \* 60 \* 1000\)/, "and soon after the worker starts");
+  assert.match(cron, /if \(billingRunning\) return;/, "never two runs at once");
+  assert.match(cron, /Date\.now\(\) - lastReconciledAt <= 23 \* 60 \* 60 \* 1000\) continue;/, "the full check runs once more than 23 hours have passed");
+  const migration = fs.readFileSync(path.join(root, "migrations/postgres/072_billing_grace.up.sql"), "utf8");
+  assert.match(migration, /value integer NOT NULL CHECK \(value BETWEEN 0 AND 60\)/);
+  assert.match(migration, /INSERT INTO rfpilot\.billing_settings\(key, value\) VALUES \('grace_days', 7\)/);
+});
+
+test("review fixes (3b): a plan staff give a former subscriber stays; the grace period counts from Stripe's oldest unpaid invoice; a run stops when Stripe is down", async () => {
+  // Stored canceled, Stripe canceled: nothing to do, whatever plan staff set since.
+  const former = setup({ organization: { plan: "enterprise", subscription: { id: "sub_A1", status: "canceled", pastDueSince: null } } });
+  former.setSubscription(subscription({ status: "canceled" }));
+  assert.equal((await former.billing.reconcile()).unchanged, 1);
+  const late = signed("customer.subscription.deleted", { id: "sub_A1" });
+  assert.deepEqual(await former.billing.webhook(late.body, late.header), { outcome: "ignored", detail: "already_ended" });
+  assert.equal(former.organization.plan, "enterprise");
+  assert.ok(!former.calls.some(([name]) => name === "apply"));
+
+  // First seen today, but Stripe's invoice has been unpaid for 10 days: the grace period is over.
+  const now = new Date("2026-12-14T12:00:00Z");
+  const backlog = setup({ now, openInvoiceSince: Math.floor(now.getTime() / 1000) - 10 * 86400, organization: { plan: "starter" } });
+  backlog.setSubscription(subscription({ status: "past_due" }));
+  const seen = signed("customer.subscription.updated", { id: "sub_A1" });
+  await backlog.billing.webhook(seen.body, seen.header);
+  assert.equal(backlog.organization.plan, "free_trial");
+  assert.equal(backlog.organization.subscription.pastDueSince.getTime(), now.getTime() - 10 * 86400_000);
+
+  // An earlier start we already hold is never moved later by Stripe's list.
+  const held = new Date("2026-12-01T00:00:00Z");
+  const keep = setup({ graceDays: 30, openInvoiceSince: Math.floor(now.getTime() / 1000) - 86400, organization: { plan: "starter", subscription: { id: "sub_A1", status: "past_due", pastDueSince: held } } });
+  keep.setSubscription(subscription({ status: "past_due" }));
+  await keep.billing.reconcile();
+  assert.equal(keep.organization.subscription.pastDueSince.getTime(), held.getTime());
+
+  // Five failures in a row stop the run (ten organizations, Stripe unreachable).
+  let served = 0;
+  const failing = createBilling({
+    gateway: () => ({ livemode: false, async retrieveSubscription() { served += 1; throw Object.assign(new Error("down"), { type: "StripeConnectionError" }); } }),
+    organizations: { async withSubscription({ afterId }) { return afterId ? [] : Array.from({ length: 10 }, (_, i) => ({ id: ORG.slice(0, 22) + String(10 + i), subscriptionId: `sub_X${i}` })); } },
+    prices: {}, events: { async serialize(org, sub, work) { return work(); } },
+    settings: { async graceDays() { return 7; } },
+    catalog: async () => catalog(), frontendUrl: "https://app.example.test", log: () => undefined,
+  });
+  const result = await failing.reconcile();
+  assert.equal(served, 5);
+  assert.deepEqual(result, { checked: 5, applied: 0, unchanged: 0, failed: 5, stopped: true });
 });

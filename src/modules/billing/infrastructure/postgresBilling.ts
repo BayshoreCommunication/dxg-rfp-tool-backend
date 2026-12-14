@@ -1,7 +1,7 @@
 import { withPostgresTransaction } from "../../../../config/postgres";
 import { withOrganizationTenant } from "../../usageMetering/usageLedger";
-import { BillingError, type BillingInterval } from "../domain/billing";
-import type { BillingEvents, BillingPrices } from "../application/billing";
+import { BillingError, DEFAULT_GRACE_DAYS, type BillingInterval } from "../domain/billing";
+import type { BillingEvents, BillingPrices, BillingSettings } from "../application/billing";
 
 /* Subscriptions phase 3a (migration 071). Prices are platform rows every tenant reads; only the
    catalog writer's function records one. Billing events are the organization's own rows. */
@@ -103,5 +103,26 @@ export const postgresBillingEvents: BillingEvents = {
         WHERE stripe_event_id = $1 AND outcome = 'received'`,
       [eventId, outcome, detail],
     ));
+  },
+};
+
+/* Phase 3b (migration 072): the grace period after a failed payment. A platform row every tenant
+   reads; only the catalog writer's function changes it, recording who and why. */
+export const postgresBillingSettings: BillingSettings = {
+  async graceDays() {
+    const rows = await withPostgresTransaction((c) => c.query<{ value: number }>(
+      "SELECT value FROM rfpilot.billing_settings WHERE key = 'grace_days' AND organization_id IS NULL",
+    ));
+    return rows.rows[0]?.value ?? DEFAULT_GRACE_DAYS;
+  },
+  async setGraceDays(days, actor, reason) {
+    try {
+      await withPostgresTransaction((c) => c.query("SELECT rfpilot.catalog_set_grace_days($1,$2,$3)", [days, actor, reason]));
+    } catch (error) {
+      if ((error as { code?: string })?.code === "23514") {
+        throw new BillingError("INVALID_GRACE_DAYS", "The grace period is a whole number of days from 0 to 60.", 400);
+      }
+      throw error;
+    }
   },
 };

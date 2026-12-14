@@ -21,13 +21,25 @@ export const isLiveSubscription = (status: unknown) => typeof status === "string
     - `subscribed`: the plan and version of the subscription's price apply.
     - `ended`: the plan falls back to the free trial (no data is removed).
     - `pending`: nothing changes yet (the first payment isn't done, or the subscription is paused).
-    `past_due` keeps the plan here; the grace period that ends it comes in phase 3b (D7). */
+    A `past_due` or `unpaid` subscription keeps its plan only for the grace period (phase 3b,
+    D7): see graceEnded. */
 export type SubscriptionEffect = "subscribed" | "ended" | "pending";
 export const effectOf = (status: string): SubscriptionEffect => {
   if (status === "active" || status === "trialing" || status === "past_due" || status === "unpaid") return "subscribed";
   if (status === "canceled" || status === "incomplete_expired") return "ended";
   return "pending";
 };
+
+/** Phase 3b (D7): an organization whose payment failed keeps its plan this many days by default;
+    staff change it in admin (0 to 60). */
+export const DEFAULT_GRACE_DAYS = 7;
+export const MAX_GRACE_DAYS = 60;
+export const isPastDue = (status: unknown) => status === "past_due" || status === "unpaid";
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Whether the grace period that started at `since` (the first failed payment we saw) is over. */
+export const graceEnded = (since: Date, graceDays: number, now: Date) => now.getTime() >= since.getTime() + graceDays * DAY_MS;
+/** Organizations whose payment failed before this time are past their grace period now. */
+export const graceCutoff = (graceDays: number, now: Date) => new Date(now.getTime() - graceDays * DAY_MS);
 
 export const billingStatusOf = (status: string): BillingStatus => {
   if (status === "active" || status === "trialing") return "active";

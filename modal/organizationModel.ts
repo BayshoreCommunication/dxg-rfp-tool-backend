@@ -24,6 +24,8 @@ export type OrganizationSubscription = {
   interval: "month" | "year" | null;
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
+  /** Phase 3b: when the first failed payment was seen; the grace period counts from it. */
+  pastDueSince?: Date | null;
   lastEventId: string | null;
   updatedAt: Date;
 };
@@ -126,6 +128,7 @@ const organizationSchema = new Schema<IOrganization>(
         interval: { type: String, enum: ["month", "year", null], default: null },
         currentPeriodEnd: { type: Date, default: null },
         cancelAtPeriodEnd: { type: Boolean, default: false },
+        pastDueSince: { type: Date, default: null },
         lastEventId: { type: String, match: /^evt_[A-Za-z0-9]{1,250}$/, default: null },
         updatedAt: { type: Date, required: true },
       }, { _id: false }),
@@ -160,6 +163,8 @@ organizationSchema.path("verifiedDomains").validate(
 organizationSchema.index({ verifiedDomains: 1 });
 // One organization per Stripe customer (subscriptions phase 3a).
 organizationSchema.index({ stripeCustomerId: 1 }, { unique: true, partialFilterExpression: { stripeCustomerId: { $type: "string" } } });
+// The hourly grace check reads only organizations whose payment failed (phase 3b).
+organizationSchema.index({ "subscription.pastDueSince": 1 }, { partialFilterExpression: { "subscription.pastDueSince": { $type: "date" } } });
 
 const Organization = mongoose.model<IOrganization>("Organization", organizationSchema);
 export default Organization;
