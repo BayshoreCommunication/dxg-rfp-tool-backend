@@ -51,6 +51,8 @@ export const createBillingController = (service: Billing = defaultBilling) => {
     portal: handle((req) => service.portal(memberFrom(req))),
     createStripePrices: handle((req) =>
       service.createStripePrices(staffFrom(req), String(req.params.planKey ?? ""), req.params.version, body(req))),
+    graceDays: handle((req) => service.graceDays(staffFrom(req))),
+    setGraceDays: handle((req) => service.setGraceDays(staffFrom(req), body(req))),
     /** Stripe retries anything but a 2xx, so a failure to store or apply answers 500. A bad
         signature answers 400 (Stripe retries that too, and a forged request gets nothing). */
     async webhook(req: Request, res: Response) {
