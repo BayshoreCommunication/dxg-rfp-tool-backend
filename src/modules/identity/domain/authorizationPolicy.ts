@@ -13,6 +13,8 @@ export const ORGANIZATION_ACTIONS = [
   "audit:read",
   // Subscriptions phase 3a: starting a Stripe checkout and opening the Stripe portal (Owner only).
   "billing:manage",
+  // Subscriptions phase 4b (D4): the organization's usage by member, feature and month (Owner and Admin).
+  "usage:read",
 ] as const;
 export type OrganizationAction = (typeof ORGANIZATION_ACTIONS)[number];
 
@@ -22,11 +24,11 @@ export type OrganizationAction = (typeof ORGANIZATION_ACTIONS)[number];
 // Templates (Q4, F6): every role that can create RFPs uses them, Owner and Admin manage the
 // organization's, Viewers and knowledge roles get neither.
 const roleActions: Record<string, readonly OrganizationAction[]> = {
-  owner: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "knowledge:write", "knowledge:approve", "vendor-response:read", "vendor-response:write", "organization:manage", "vendor-list:read", "vendor-list:write", "template:use", "template:publish", "audit:read", "billing:manage"],
+  owner: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "knowledge:write", "knowledge:approve", "vendor-response:read", "vendor-response:write", "organization:manage", "vendor-list:read", "vendor-list:write", "template:use", "template:publish", "audit:read", "billing:manage", "usage:read"],
   team_manager: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "vendor-response:read", "vendor-response:write", "vendor-list:read", "vendor-list:write", "template:use"],
   viewer: ["proposal:read", "vendor-response:read"],
   planner: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "vendor-response:read", "vendor-response:write", "vendor-list:read", "template:use"],
-  organization_admin: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "knowledge:write", "knowledge:approve", "vendor-response:read", "vendor-response:write", "organization:manage", "vendor-list:read", "vendor-list:write", "template:use", "template:publish", "audit:read"],
+  organization_admin: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "knowledge:write", "knowledge:approve", "vendor-response:read", "vendor-response:write", "organization:manage", "vendor-list:read", "vendor-list:write", "template:use", "template:publish", "audit:read", "usage:read"],
   dxg_producer: ["proposal:read", "proposal:write", "proposal:publish", "assistant:use", "knowledge:read", "vendor-response:read", "vendor-response:write", "vendor-list:read", "template:use"],
   knowledge_editor: ["proposal:read", "knowledge:read", "knowledge:write"],
   knowledge_approver: ["proposal:read", "knowledge:read", "knowledge:write", "knowledge:approve"],

@@ -56,6 +56,7 @@ import supportAccessRoutes from "./routes/supportAccessRoute";
 import adminOrganizationPlansRoutes from "./routes/adminOrganizationPlansRoute";
 import adminPlanCatalogRoutes from "./routes/adminPlanCatalogRoute";
 import billingRoutes from "./routes/billingRoute";
+import organizationUsageRoutes from "./routes/organizationUsageRoute";
 import stripeWebhookRoutes from "./routes/stripeWebhookRoute";
 import adminOrganizationUsageRoutes from "./routes/adminOrganizationUsageRoute";
 import adminOrganizationContentRoutes from "./routes/adminOrganizationContentRoute";
@@ -210,6 +211,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/organization", organizationSecurityRoutes);
 app.use("/api/organization", organizationSsoRoutes);
 app.use("/api/organization", billingRoutes);
+app.use("/api/organization", organizationUsageRoutes);
 app.use("/api/organization", organizationProfileRoutes);
 
 // Admin routes
