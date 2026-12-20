@@ -1224,7 +1224,11 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    Phase 4d: the Owner is emailed at 80% and 100% of proposals or AI credits (an hourly check), when
    a payment fails and when the plan changes (from what billing applies), each once (migration 073);
    renewal receipts and invoices are Stripe's own customer emails, which must be on in the Stripe
-   account. Not built: credit packs and extra seats (3c, need D1), Stripe Tax (D8).
+   account. Phase 5a: a read-only staff billing overview (`GET /api/v1/admin/billing/overview`, the
+   admin app's Billing page): organizations by plan, MRR and ARR at list price, this month's plan
+   changes and the organizations in their grace period. Not built: credit packs and extra seats (3c,
+   need D1), Stripe Tax (D8), the rest of phase 5 (organization billing tab, member usage, alerts,
+   platform AI cost, staff grace or trial extensions).
 
 ---
 
