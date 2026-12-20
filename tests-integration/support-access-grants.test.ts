@@ -45,7 +45,6 @@ let agentToken: string;
 // DXG's own organization: staff accounts, plus (as before cutover) a customer and an Owner.
 const dxg = { org: oid(), agent: oid(), customer: oid(), owner: oid(), impostor: oid() };
 let dxgCustomerToken: string;
-let dxgOwnerToken: string;
 let impostorToken: string;
 let dxgCustomerRfp: string;
 
@@ -91,7 +90,7 @@ before(async () => {
   dxgCustomerRfp = (await createProposals(String(dxg.org), String(dxg.customer), 1))[0];
   agentToken = await sessionFor(dxg.agent, dxg.org);
   dxgCustomerToken = await sessionFor(dxg.customer, dxg.org);
-  dxgOwnerToken = await sessionFor(dxg.owner, dxg.org);
+  await sessionFor(dxg.owner, dxg.org); // the Owner has a live session, as a real organization would
   impostorToken = await sessionFor(dxg.impostor, dxg.org);
 
   server = http.createServer(app).listen(0);

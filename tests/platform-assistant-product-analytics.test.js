@@ -184,7 +184,7 @@ test("server lifecycle records submission, first token, completion, failure, ret
     "response_completed",
     "response_failed",
   ]) {
-    assert.match(streaming, new RegExp(`eventType: \"${event}\"`));
+    assert.match(streaming, new RegExp(`eventType: "${event}"`));
   }
   assert.match(application, /eventType: "feedback_submitted"/);
   assert.match(application, /Product analytics is non-authoritative/);

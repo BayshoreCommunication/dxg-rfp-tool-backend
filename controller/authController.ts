@@ -1,6 +1,6 @@
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import crypto from "node:crypto";
-import { AuthRequest } from "../middleware/auth";
+import type { AuthRequest } from "../middleware/auth";
 import { isAwaitingPlacement, ORGANIZATION_SETUP_REQUIRED } from "../src/modules/auth/infrastructure/mongo/organizationSetup";
 import { ORGANIZATION_BLOCKED, OrganizationBlockedError } from "../src/modules/organizationBlock/domain";
 import { organizationBlockGate } from "../src/modules/organizationBlock/organizationBlockGate";

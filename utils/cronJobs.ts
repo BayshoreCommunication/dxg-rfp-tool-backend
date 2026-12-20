@@ -1,6 +1,6 @@
 import { createNotification } from "./notificationService";
 import Proposal from "../modal/proposalsModel";
-import Settings from "../modal/settingsModel";
+import Settings, { type ISettings } from "../modal/settingsModel";
 import { proposalLifecycle } from "../src/modules/proposalLifecycle/composition";
 import { blockedOrganizationIds } from "../src/modules/organizationBlock/organizationBlockGate";
 
@@ -28,7 +28,7 @@ export const runExpirationCheck = async () => {
       isActive: true,
       status: { $ne: "unsubmitted" },
     });
-    const settingsByUserId = new Map<string, any>();
+    const settingsByUserId = new Map<string, ISettings | null | undefined>();
     const blocked = await blockedOrganizationIds();
     
     for (const proposal of activeProposals) {

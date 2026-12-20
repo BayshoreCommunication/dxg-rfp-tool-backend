@@ -1,4 +1,5 @@
-import { Router, Request } from "express";
+import type { Request } from "express";
+import { Router } from "express";
 import {
   completeTwoFactorChallenge,
   confirmChallengeEnrolment,
@@ -9,7 +10,8 @@ import {
   startChallengeEnrolment,
   startEnrolment,
 } from "../controller/twoFactorController";
-import { authenticate, AuthRequest } from "../middleware/auth";
+import type { AuthRequest } from "../middleware/auth";
+import { authenticate } from "../middleware/auth";
 import { securityRateLimit } from "../middleware/securityRateLimit";
 
 // Mounted at /api/auth/2fa. Brute force is held by the shared limiter

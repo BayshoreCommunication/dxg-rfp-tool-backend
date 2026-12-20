@@ -14,8 +14,6 @@ import Admin from "../modal/adminModel";
 import Invitation from "../modal/invitationModel";
 import Organization from "../modal/organizationModel";
 import OrganizationMembership from "../modal/organizationMembershipModel";
-import Proposal from "../modal/proposalsModel";
-import RefreshSession from "../modal/refreshSessionModel";
 import SecurityAuditEvent from "../modal/securityAuditEventModel";
 import SupportAccessGrant from "../modal/supportAccessGrantModel";
 import User from "../modal/userModel";

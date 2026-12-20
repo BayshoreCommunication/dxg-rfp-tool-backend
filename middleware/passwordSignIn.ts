@@ -1,4 +1,4 @@
-import { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 
 /* Customers sign up and sign in with email and password (with an emailed code at sign-up), or with
    Google, Microsoft or their company's SSO. PASSWORD_SIGN_IN_ENABLED=false turns the email/password,

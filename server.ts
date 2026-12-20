@@ -2,7 +2,8 @@ import "./config/env"; // must be first — loads .env before any module reads p
 import "./config/observability";
 import cors from "cors";
 import helmet from "helmet";
-import express, { Application, NextFunction, Request, Response } from "express";
+import type { Application, NextFunction, Request, Response } from "express";
+import express from "express";
 import http from "http";
 import mongoose from "mongoose";
 import morgan from "morgan";
@@ -294,7 +295,7 @@ app.use((_req: Request, res: Response) => {
 });
 
 // Global Error Handler
-app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+app.use((err: { status?: number; message?: string }, _req: Request, res: Response, _next: NextFunction) => {
   console.error("Global Error Handler:", err);
   res.status(err.status || 500).json({
     success: false,

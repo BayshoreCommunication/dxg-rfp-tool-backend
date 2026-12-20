@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
-import { Response } from "express";
-import { AuthRequest } from "../middleware/auth";
+import type { Response } from "express";
+import type { AuthRequest } from "../middleware/auth";
 import { getOwnedDashboardOverview } from "../src/modules/dashboard/composition";
 
 export const getDashboardOverview = async (

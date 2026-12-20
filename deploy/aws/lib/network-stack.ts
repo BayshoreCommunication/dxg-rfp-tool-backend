@@ -1,7 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
-import { Construct } from "constructs";
-import { EnvironmentConfig } from "./config";
+import type { Construct } from "constructs";
+import type { EnvironmentConfig } from "./config";
 
 /* VPC, subnets, NAT, VPC endpoints, and the security groups that encode the
  * network policy:

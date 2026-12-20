@@ -1,4 +1,5 @@
-import jwt, { SignOptions } from "jsonwebtoken";
+import type { SignOptions } from "jsonwebtoken";
+import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 
 const DEFAULT_JWT_SECRET = "your-secret-key-change-in-production";
@@ -184,7 +185,7 @@ export const verifyAccessToken = (token: string): TokenPayload => {
       rolesVersion: typeof decoded.rolesVersion === "number" ? decoded.rolesVersion : undefined,
     };
   } catch (error) {
-    throw new Error("Invalid or expired token");
+    throw new Error("Invalid or expired token", { cause: error });
   }
 };
 

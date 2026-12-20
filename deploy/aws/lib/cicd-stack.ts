@@ -1,7 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
-import { Construct } from "constructs";
+import type { Construct } from "constructs";
 import { ENVIRONMENTS, GITHUB_REPOSITORY } from "./config";
 
 /* Account-level CI/CD plumbing, deployed once (not per environment):
