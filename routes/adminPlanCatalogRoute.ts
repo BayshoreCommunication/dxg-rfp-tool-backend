@@ -35,6 +35,15 @@ router.put("/admin/plan-catalog/enforcement/:gate", authenticate, staffOnly, cat
 router.post("/admin/plan-catalog/plans/:planKey/versions/:version/stripe-prices", authenticate, staffOnly, catalogWrites, billingController.createStripePrices);
 // Subscriptions phase 3b (D7): days an organization keeps its plan after a failed payment.
 router.get("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, billingController.graceDays);
+// Phase 5a: platform-wide billing figures (organizations by plan, MRR and ARR at list price, this
+// month's plan changes, failed payments). Reads every organization's plan state: rate limited.
+const overviewReads = securityRateLimit({
+  name: "billing-overview-read",
+  limit: 120,
+  windowMs: 15 * 60_000,
+  identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
+});
+router.get("/admin/billing/overview", authenticate, staffOnly, overviewReads, billingController.overview);
 router.put("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, catalogWrites, billingController.setGraceDays);
 
 export default router;
