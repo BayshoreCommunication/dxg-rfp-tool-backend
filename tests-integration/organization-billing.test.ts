@@ -19,8 +19,9 @@ before(async () => {
     { _id: paying, name: `Billing Paying ${tag}`, slug: slug(), plan: "free_trial", planVersion: 3, stripeCustomerId: `cus_Ob${tag}` },
     { _id: free, name: `Billing Free ${tag}`, slug: slug(), plan: "free_trial" },
     { _id: inactive, name: `Billing Inactive ${tag}`, slug: slug(), plan: "free_trial", status: "inactive", stripeCustomerId: `cus_Oi${tag}` },
-    { _id: odd, name: `Billing Odd ${tag}`, slug: slug(), plan: "free_trial", stripeCustomerId: "not a customer id" },
   ]);
+  // The model refuses a malformed customer id; written straight to the collection, as older data could be.
+  await Organization.collection.insertOne({ _id: odd, name: `Billing Odd ${tag}`, slug: slug(), kind: "customer", status: "active", plan: "free_trial", stripeCustomerId: "not a customer id" });
 });
 
 after(async () => {
