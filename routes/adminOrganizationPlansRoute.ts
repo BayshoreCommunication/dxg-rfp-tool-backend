@@ -1,5 +1,5 @@
 import { Router } from "express";
-import type { Request } from "express";
+import type { Request, RequestHandler } from "express";
 import { authenticate, authorize, type AuthRequest } from "../middleware/auth";
 import { securityRateLimit } from "../middleware/securityRateLimit";
 import { adminOrganizationPlansController as controller } from "../controller/adminOrganizationPlansController";
@@ -24,7 +24,24 @@ const accountReads = securityRateLimit({
   identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
 });
 
-router.get("/admin/organization-plans", ...staff, controller.list);
+// Phase 5b: the list reads each row's billing summary, and the near/over-limit filter reads up to
+// 1,000 of them per request, so both are rate limited per staff account.
+const listReads = securityRateLimit({
+  name: "organization-plan-list-read",
+  limit: 300,
+  windowMs: 15 * 60_000,
+  identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
+});
+const usageScans = securityRateLimit({
+  name: "organization-usage-scan",
+  limit: 30,
+  windowMs: 15 * 60_000,
+  identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
+});
+const usageScanLimit: RequestHandler = (req, res, next) =>
+  typeof req.query.usage === "string" && req.query.usage ? usageScans(req, res, next) : next();
+
+router.get("/admin/organization-plans", ...staff, listReads, usageScanLimit, controller.list);
 router.get("/admin/organization-plans/:organizationId", ...staff, controller.get);
 // Body: { plan: "free_trial" | "full_access", note?: string }
 router.put("/admin/organization-plans/:organizationId", ...staff, planWrites, controller.change);
