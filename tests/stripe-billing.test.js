@@ -68,6 +68,7 @@ const setup = (options = {}) => {
     catalog: async () => catalog(),
     frontendUrl: "https://app.example.test/",
     log: () => undefined,
+    ...(options.notify ? { notify: options.notify } : {}),
     now: () => clock.now,
     settings: {
       async graceDays() { return graceDays; },
@@ -534,4 +535,41 @@ test("review fixes (3b): a plan staff give a former subscriber stays; the grace 
   const result = await failing.reconcile();
   assert.equal(served, 5);
   assert.deepEqual(result, { checked: 5, applied: 0, unchanged: 0, failed: 5, stopped: true });
+});
+
+test("Owner emails (4d): a failed payment once, with its grace date; each plan change with why", async () => {
+  const told = [];
+  const t = setup({
+    organization: { plan: "starter", subscription: { id: "sub_A1", status: "active", pastDueSince: null } },
+    notify: async (organizationId, notice) => { told.push({ organizationId, notice }); },
+  });
+  const start = t.clock.now;
+  t.setSubscription(subscription({ status: "past_due" }));
+  for (const id of ["in_f1", "in_f2"]) {
+    const failed = signed("invoice.payment_failed", { id, parent: { subscription_details: { subscription: "sub_A1" } } });
+    await t.billing.webhook(failed.body, failed.header);
+  }
+  assert.deepEqual(told.map(({ notice }) => notice.kind), ["payment_failed"], "a second failure in the same grace period tells nothing new");
+  assert.deepEqual(told[0].notice.payload, { planName: "Starter", graceEndsAt: new Date(start.getTime() + 7 * DAY).toISOString() });
+  assert.match(told[0].notice.key, new RegExp(`^payment_failed:[0-9a-f]{20}:${start.toISOString()}$`));
+  assert.equal(told[0].organizationId, ORG);
+
+  t.clock.now = new Date(start.getTime() + 7 * DAY);
+  await t.billing.sweepGrace();
+  assert.deepEqual(told.at(-1).notice.payload, { fromPlanName: "Starter", toPlanName: "Free trial", reason: "payment_failed" });
+
+  t.setSubscription(subscription({ status: "active" }));
+  const paid = signed("invoice.paid", { id: "in_p1", parent: { subscription_details: { subscription: "sub_A1" } } });
+  await t.billing.webhook(paid.body, paid.header);
+  assert.deepEqual(told.at(-1).notice.payload, { fromPlanName: "Free trial", toPlanName: "Starter", reason: "subscribed" });
+  assert.match(told.at(-1).notice.key, /^plan:[0-9a-f]{20}:starter:2:[0-9a-f]{20}$/);
+  const count = told.length;
+  await t.billing.reconcile();
+  assert.equal(told.length, count, "a check that changes nothing tells nothing");
+
+  t.setSubscription(subscription({ status: "canceled" }));
+  const ended = signed("customer.subscription.deleted", { id: "sub_A1" });
+  await t.billing.webhook(ended.body, ended.header);
+  assert.equal(told.at(-1).notice.payload.reason, "canceled");
+  assert.doesNotMatch(JSON.stringify(told), /cus_|sub_|evt_|in_|@/, "no Stripe ids or contact details in a notice");
 });
