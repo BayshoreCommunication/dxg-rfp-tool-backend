@@ -23,8 +23,8 @@ before(async () => {
   await Organization.create([
     {
       _id: ids[0], name: `Overview Paying ${tag}`, slug: `intov-${randomMongoId().slice(0, 12)}`, plan: "free_trial",
-      stripeCustomerId: "cus_Overview1",
-      subscription: { id: "sub_Overview1", status: "past_due", priceId: "price_Overview1", interval: "month", pastDueSince, lastEventId: "evt_Overview1", updatedAt: new Date() },
+      stripeCustomerId: `cus_Ov${tag}`,
+      subscription: { id: `sub_Ov${tag}`, status: "past_due", priceId: `price_Ov${tag}`, interval: "month", pastDueSince, lastEventId: `evt_Ov${tag}`, updatedAt: new Date() },
     },
     { _id: ids[1], name: `Overview Free ${tag}`, slug: `intov-${randomMongoId().slice(0, 12)}`, plan: "free_trial" },
     { _id: ids[2], name: `Overview Inactive ${tag}`, slug: `intov-${randomMongoId().slice(0, 12)}`, plan: "free_trial", status: "inactive" },
@@ -39,8 +39,9 @@ before(async () => {
   ]);
 });
 
+// Audit events are append-only (the model refuses deletes): the two written here stay, tagged by
+// their plan keys and correlation id, and match nothing else.
 after(async () => {
-  await SecurityAuditEvent.deleteMany({ correlationId: `intov-${tag}` });
   await Organization.deleteMany({ _id: { $in: ids } });
   await disconnectMongo();
 });
