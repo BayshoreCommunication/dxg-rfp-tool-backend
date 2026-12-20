@@ -39,6 +39,7 @@ const account = (overrides = {}) => ({
 });
 
 const setup = (options = {}) => {
+  const withEnforcement = async () => (options.enforcement ? { ...catalog(), enforcement: options.enforcement } : catalog());
   const calls = [];
   const summarize = createBillingSummary({
     accounts: {
@@ -52,7 +53,7 @@ const setup = (options = {}) => {
       async priceFor(key, version, interval) { return key === "starter" && interval === "month" ? "price_s" : null; },
     },
     settings: { async graceDays() { return 7; } },
-    catalog: async () => catalog(),
+    catalog: withEnforcement,
     gateway: () => (options.noStripe ? null : { livemode: false }),
     now: () => NOW,
   });
@@ -65,11 +66,11 @@ test("summary: plan, this month's meters, renewal, and the public plans with wha
   assert.deepEqual(summary.plan, { key: "starter", name: "Starter", allowancePeriod: "monthly" });
   assert.equal(summary.period, "2026-12");
   assert.deepEqual(summary.usage, {
-    proposals: { used: 4, limit: 10 },
-    aiCredits: { used: 120, limit: 550 },
-    seats: { used: 3, limit: 5 },
-    teams: { used: 1, limit: 2 },
-  });
+    proposals: { used: 4, limit: 10, enforced: false },
+    aiCredits: { used: 120, limit: 550, enforced: false },
+    seats: { used: 3, limit: 5, enforced: false },
+    teams: { used: 1, limit: 2, enforced: false },
+  }, "every plan check is report only until staff switch it on");
   assert.deepEqual(calls.find(([name]) => name === "credits"), ["credits", ORG, true]);
   assert.deepEqual(summary.subscription, { status: "active", interval: "month", renewsAt: "2027-01-14T00:00:00.000Z", cancelsAtPeriodEnd: false, graceEndsAt: null });
   assert.deepEqual(summary.plans.map((plan) => plan.key), ["starter", "pro"], "public, not retired, not the free trial, in order");
@@ -104,6 +105,7 @@ test("summary: free trial and legacy organizations; an ended subscription is not
   assert.equal(trial.period, null);
   assert.equal(trial.subscription, null);
   assert.equal(trial.usage.proposals.used, 1);
+  assert.equal(trial.usage.proposals.enforced, true, "a lifetime proposal allowance has always been enforced");
   assert.equal(trial.plans.find((plan) => plan.current), undefined);
 
   const legacy = await setup({ account: account({ plan: { kind: "legacy_holding", plan: "starter" }, subscription: null, hasCustomer: false }) })
@@ -114,6 +116,13 @@ test("summary: free trial and legacy organizations; an ended subscription is not
 
   await assert.rejects(setup().summarize({ organizationId: "64b7f0c2a1b2c3d4e5f60799", roles: ["owner"] }), { code: "ORGANIZATION_NOT_FOUND" });
   await assert.rejects(setup().summarize({ organizationId: "not-an-id", roles: ["owner"] }), { code: "ORGANIZATION_NOT_FOUND" });
+});
+
+test("summary: each meter says whether its plan check is switched on (phase 4c)", async () => {
+  const enforcement = new Map([["proposals", "report_only"], ["aiCredits", "enforce"], ["seats", "enforce"], ["teams", "report_only"]]);
+  const summary = await setup({ enforcement }).summarize({ organizationId: ORG, roles: ["planner"] });
+  assert.deepEqual(Object.fromEntries(Object.entries(summary.usage).map(([key, meter]) => [key, meter.enforced])),
+    { proposals: false, aiCredits: true, seats: true, teams: false });
 });
 
 test("GET /billing: the session's organization only, any member, 500 not a provider error on failure", async () => {
