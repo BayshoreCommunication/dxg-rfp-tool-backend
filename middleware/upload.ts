@@ -1,6 +1,7 @@
-import { Request } from "express";
+import type { Request } from "express";
 import fs from "fs";
-import multer, { FileFilterCallback } from "multer";
+import type { FileFilterCallback } from "multer";
+import multer from "multer";
 import path from "path";
 import { getUploadPath } from "../utils/paths";
 import {
@@ -28,10 +29,10 @@ try {
 
 // Configure storage
 const storage = multer.diskStorage({
-  destination: (_req: Request, _file: any, cb: any) => {
+  destination: (_req, _file, cb) => {
     cb(null, tempDir);
   },
-  filename: (_req: Request, file: any, cb: any) => {
+  filename: (_req, file, cb) => {
     // Generate unique filename
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
     const ext = path.extname(file.originalname);
@@ -40,7 +41,7 @@ const storage = multer.diskStorage({
 });
 
 // File filter to accept only images
-const imageFilter = (_req: Request, file: any, cb: FileFilterCallback) => {
+const imageFilter = (_req: Request, file: Express.Multer.File, cb: FileFilterCallback) => {
   preserveLegacyMultipartFilename(file);
   // Allowed image formats
   const allowedMimes = [
@@ -65,7 +66,7 @@ const imageFilter = (_req: Request, file: any, cb: FileFilterCallback) => {
 };
 
 // File filter for proposal documents (PDF, Office, images, video)
-const documentFilter = (_req: Request, file: any, cb: FileFilterCallback) => {
+const documentFilter = (_req: Request, file: Express.Multer.File, cb: FileFilterCallback) => {
   preserveLegacyMultipartFilename(file);
   const allowedMimes = [
     // Images
@@ -138,7 +139,7 @@ export const uploadProposalDocs = uploadDocument.fields([
 // reliable security boundary.
 export const vendorDocumentFilter = (
   _req: Request,
-  _file: any,
+  _file: Express.Multer.File,
   cb: FileFilterCallback,
 ) => {
   preserveLegacyMultipartFilename(_file);
@@ -162,7 +163,7 @@ export const uploadVendorDocs = uploadVendorDocsMulter.fields([
 // Helpdesk attachments: images and PDFs only, 10 MB each, three per message.
 // The MIME check here is a first filter; the support desk re-validates,
 // malware-scans, and stores each file privately before it can be attached.
-const supportAttachmentFilter = (_req: Request, file: any, cb: FileFilterCallback) => {
+const supportAttachmentFilter = (_req: Request, file: Express.Multer.File, cb: FileFilterCallback) => {
   preserveLegacyMultipartFilename(file);
   const allowed = ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"];
   if (allowed.includes(file.mimetype)) cb(null, true);

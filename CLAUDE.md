@@ -36,8 +36,6 @@ AI features need all three processes running. A partial restart gives misleading
 - Shared contracts: `contracts/` (source) -> `contracts/generated/`. The dashboard has a
   generated copy and its CI runs `contracts:check`, so a contract change needs a regenerate there too.
 - PostgreSQL migrations: `migrations/postgres/NNN_name.up.sql` + `.down.sql`, strictly ordered.
-- `npm run lint` lints an explicit file list in `package.json`. A new top-level
-  controller, route or script is not linted until you add it there.
 - `.env.local` overrides `.env` (`config/env.ts`, `override: true`). Check both before
   concluding a flag is off.
 - AI is deny-by-default: `AI_ENVIRONMENT` plus per-capability flags and kill switches.

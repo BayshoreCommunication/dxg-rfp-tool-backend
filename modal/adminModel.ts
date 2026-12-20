@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 /* Back-office administrators live apart from planner accounts in `users`, so
    one email can hold a planner account and an admin account independently.

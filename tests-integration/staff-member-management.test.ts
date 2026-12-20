@@ -544,7 +544,7 @@ test("control: the same changes made by the organization's Owner through the cus
     const planner = d.members.planner;
     const promoted = await call(owner.accessToken, "PATCH", `${MEMBERS_ROUTE}/${planner.userId}/role`, { role: "team_manager", version: 1 });
     assert.equal(promoted.status, 200, promoted.text);
-    let row = await membership(dId, planner.userId);
+    const row = await membership(dId, planner.userId);
     assert.deepEqual([row.sessionRevocationPending, row.sessionRevocationStaff ?? null], [true, null]);
     assert.notEqual((await call(planner.accessToken, "GET", MEMBERS_ROUTE)).status, 401);
     assert.deepEqual([await sessionRow(planner.sessionId), await sessionRow(plannerOther.sessionId)], [["active", null], ["revoked", "membership_role_changed"]]);

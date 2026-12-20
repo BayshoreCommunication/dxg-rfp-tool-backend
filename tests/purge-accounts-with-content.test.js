@@ -33,7 +33,7 @@ test("every collection that belongs to a customer is either deleted or deliberat
 test("each decision is carried out by the step it names", () => {
   const contentRules = new Set([...PROPOSAL_DEPENDENTS, ...ACCOUNT_CONTENT].map((rule) => rule.name));
   // The account step's collections, as scripts/purgeTestAccounts.ts names them.
-  const accountSteps = new Set([...scriptSource.matchAll(/^\s*\["([A-Za-z]+)", [A-Za-z]+, /gm)].map((match) => match[1].toLowerCase()));
+  const accountSteps = new Set([...scriptSource.matchAll(/^\s*step\("([A-Za-z]+)", [A-Za-z]+, /gm)].map((match) => match[1].toLowerCase()));
   for (const [name, decision] of Object.entries(COLLECTION_DECISIONS)) {
     if (decision.by === "content") assert.ok(contentRules.has(name), `${name}: no content rule deletes it`);
     if (decision.by === "account") assert.ok(accountSteps.has(name), `${name}: the account step does not delete it`);

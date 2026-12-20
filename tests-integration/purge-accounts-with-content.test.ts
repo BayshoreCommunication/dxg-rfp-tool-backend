@@ -52,7 +52,7 @@ const storage = { requests: [] as string[], denied: new Set<string>(), server: n
 const deletedKeys = () => storage.requests.filter((r) => r.startsWith('DELETE ')).map((r) => r.slice('DELETE '.length));
 
 // ---- the script ---------------------------------------------------------------------------------
-type Run = { status: number | null; stdout: string; stderr: string; report: Record<string, any> | null }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Run = { status: number | null; stdout: string; stderr: string; report: Record<string, any> | null };  
 const purge = (...args: string[]): Promise<Run> => new Promise((resolve, reject) => {
   // cwd is this directory so config/env finds no developer .env file (see setup.ts).
   const child = spawn(process.execPath, ['--require', 'ts-node/register', path.resolve(__dirname, '..', 'scripts', 'purgeTestAccounts.ts'), ...args], {

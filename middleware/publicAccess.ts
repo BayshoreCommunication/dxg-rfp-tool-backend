@@ -1,8 +1,8 @@
-import { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import type { ConsumedPublicGrantRecord } from "../src/modules/publicAccess/application/managePublicAccess";
 import type { PublicGrantPurpose } from "../src/modules/publicAccess/domain/publicGrant";
 import { publicAccess } from "../src/modules/publicAccess/composition";
-import { AuthRequest } from "./auth";
+import type { AuthRequest } from "./auth";
 import { hashPublicGrant } from "../src/modules/publicAccess/application/managePublicAccess";
 import { mongoPublicAccessRepository } from "../src/modules/publicAccess/infrastructure/mongoPublicAccessRepository";
 import { createRequireVendorPortalOpen } from "../src/modules/entitlements/http/planGate";

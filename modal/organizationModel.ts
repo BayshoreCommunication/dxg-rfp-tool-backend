@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 import { ONBOARDING_STEPS, type OnboardingStep } from "../src/modules/organizationProfile/domain/organizationDetails";
 
 export const ORGANIZATION_TYPES = ["corporate", "association", "agency", "venue", "government", "other"] as const;

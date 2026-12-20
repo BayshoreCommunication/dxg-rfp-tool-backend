@@ -1,6 +1,6 @@
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import { AuthRequest } from "../middleware/auth";
+import type { AuthRequest } from "../middleware/auth";
 import {
   archiveOwnedProposal,
   copyOwnedProposal,
@@ -27,6 +27,12 @@ import { recordFirstRfpOpened } from "../src/modules/launchMetrics/firstRfpOpene
 import { ProposalPayloadTooDeepError, ProposalTenancyChangeRefusedError, refusedTenancyWriteAuditMetadata } from "../src/modules/proposals/domain/proposalFieldOwnership";
 import { mongoSecurityAuditWriter } from "../src/modules/auth/infrastructure/audit/mongoSecurityAuditWriter";
 import { randomUUID } from "node:crypto";
+
+// A Mongoose validation failure carries one message per invalid path.
+const validationMessages = (error: unknown): unknown[] | null =>
+  error instanceof Error && error.name === "ValidationError" && "errors" in error && error.errors && typeof error.errors === "object"
+    ? Object.values(error.errors as Record<string, { message?: unknown } | undefined>).map((e) => e?.message)
+    : null;
 
 // A proposal write that named another organization: 400, and a denied event in the caller's
 // organization. The refusal fires before any lookup, so the event has no target: the proposal id
@@ -252,15 +258,15 @@ export const createProposal = async (
       message: "Proposal created successfully",
       data: proposal,
     });
-  } catch (error: any) {
+  } catch (error) {
     if (respondIfProposalAccessDenied(res, error)) return;
     if (await respondIfTenancyChangeRefused(req, res, error)) return;
     // The organization's plan has no RFP slot left (ORG-601).
     if (respondIfPlanError(res, error)) return;
     console.error("Create proposal error:", error);
 
-    if (error.name === "ValidationError") {
-      const messages = Object.values(error.errors).map((e: any) => e.message);
+    const messages = validationMessages(error);
+    if (messages) {
       res.status(400).json({
         success: false,
         message: "Validation failed",
@@ -317,7 +323,7 @@ export const updateProposal = async (
       message: "Proposal updated successfully",
       data: result.proposal,
     });
-  } catch (error: any) {
+  } catch (error) {
     if (respondIfProposalAccessDenied(res, error)) return;
     if (await respondIfTenancyChangeRefused(req, res, error, req.params.id)) return;
     if (error instanceof ProposalTeamNotAssignableError || error instanceof ProposalScheduleInvalidError) {
@@ -326,8 +332,8 @@ export const updateProposal = async (
     }
     console.error("Update proposal error:", error);
 
-    if (error.name === "ValidationError") {
-      const messages = Object.values(error.errors).map((e: any) => e.message);
+    const messages = validationMessages(error);
+    if (messages) {
       res.status(400).json({
         success: false,
         message: "Validation failed",
@@ -676,13 +682,13 @@ export const copyProposal = async (
       message: "Proposal copied successfully",
       data: result.proposal,
     });
-  } catch (error: any) {
+  } catch (error) {
     if (respondIfProposalAccessDenied(res, error)) return;
     // A copy is a new RFP and needs a slot like any other (ORG-601).
     if (respondIfPlanError(res, error)) return;
     console.error("Copy proposal error:", error);
-    if (error.name === "ValidationError") {
-      const messages = Object.values(error.errors).map((e: any) => e.message);
+    const messages = validationMessages(error);
+    if (messages) {
       res.status(400).json({ success: false, message: "Validation failed", errors: messages });
       return;
     }

@@ -1,4 +1,5 @@
 import nodemailer, { type SentMessageInfo, type Transporter } from "nodemailer";
+import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import { Resend } from "resend";
 import { emailCode, emailEyebrow, emailHeading, emailParagraph, emailPill, renderEmailLayout } from "./emailLayout";
 
@@ -52,7 +53,8 @@ const initializeTransporter = async (): Promise<void> => {
     // Force port 587 STARTTLS + IPv4 to avoid DO SMTP blocks
     const usePort = requestedPort === 465 ? 587 : requestedPort;
 
-    transporter = nodemailer.createTransport({
+    // `family: 4` reaches the socket, but nodemailer's types leave it out.
+    const smtpOptions: SMTPTransport.Options & { family: number } = {
       host: SMTP_HOST,
       port: usePort,
       secure: false,
@@ -60,7 +62,8 @@ const initializeTransporter = async (): Promise<void> => {
       socketTimeout: 30000,
       connectionTimeout: 30000,
       auth: { user: SMTP_USER, pass: SMTP_PASSWORD },
-    } as any);
+    };
+    transporter = nodemailer.createTransport(smtpOptions);
   } else {
     console.log("No SMTP credentials found, creating Ethereal test account");
     const testAccount = await nodemailer.createTestAccount();

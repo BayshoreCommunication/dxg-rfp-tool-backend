@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 export const SUPPORT_GRANT_MAX_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;

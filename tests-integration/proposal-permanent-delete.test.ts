@@ -43,7 +43,7 @@ const call = async (method: string, path: string, body?: unknown) => {
     headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };  
 };
 
 const organization = async (label: string) => {
@@ -334,7 +334,7 @@ test('the daily pass finishes only proposals that are being deleted, in organiza
 test('a client cannot mark a proposal as being deleted: the marker in a create or an edit is ignored', async () => {
   const forged = { purgeStarted: true, purgeStartedAt: '2020-01-01T00:00:00.000Z' };
   const stored = (id: string) =>
-    Proposal.collection.findOne({ _id: new mongoose.Types.ObjectId(id) }) as Promise<Record<string, any> | null>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    Proposal.collection.findOne({ _id: new mongoose.Types.ObjectId(id) }) as Promise<Record<string, any> | null>;  
   const unmarked = async (id: string, step: string) => {
     const row = await stored(id);
     assert.ok(row, `${step}: the proposal exists`);

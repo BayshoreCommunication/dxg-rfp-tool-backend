@@ -1,6 +1,6 @@
-import { Response } from "express";
+import type { Response } from "express";
 import mongoose from "mongoose";
-import { AuthRequest } from "../middleware/auth";
+import type { AuthRequest } from "../middleware/auth";
 import {
   getOwnedUnreadCount,
   issueNotificationSocketTicket,

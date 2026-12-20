@@ -1,5 +1,5 @@
-import { Response } from "express";
-import { AuthRequest } from "../middleware/auth";
+import type { Response } from "express";
+import type { AuthRequest } from "../middleware/auth";
 import {
   deleteOwnedSettings,
   getOwnedSettings,
@@ -62,7 +62,7 @@ export const updateSettings = async (
       message: "Settings updated successfully",
       data: settings,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Update settings error:", error);
     res.status(500).json({
       success: false,

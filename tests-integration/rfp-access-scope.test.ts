@@ -6,7 +6,8 @@ import Proposal from '../modal/proposalsModel';
 import Team from '../modal/teamModel';
 import TeamMembership from '../modal/teamMembershipModel';
 import RfpShare from '../modal/rfpShareModel';
-import { RFP_ACTIONS, RfpActor, canAccessRfp, rfpListScope } from '../src/modules/identity/domain/rfpAccessPolicy';
+import type { RfpActor} from '../src/modules/identity/domain/rfpAccessPolicy';
+import { RFP_ACTIONS, canAccessRfp, rfpListScope } from '../src/modules/identity/domain/rfpAccessPolicy';
 import { resolveRfpActor } from '../src/modules/identity/application/resolveRfpActor';
 import { mongoActorLookups } from '../src/modules/identity/application/mongoActorLookups';
 

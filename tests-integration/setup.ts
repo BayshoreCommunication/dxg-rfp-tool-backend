@@ -69,6 +69,7 @@ export const ensureServices = async (): Promise<void> => {
       "SKIPPING: integration services are not reachable (postgres on localhost:55432). " +
         "Start them with `npm run integration:up` (requires Docker), then re-run `npm run test:integration`. " +
         `Original error: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 };

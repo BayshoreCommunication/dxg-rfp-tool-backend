@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import Redis from "ioredis";
 
 type Bucket = { count: number; resetAt: number };

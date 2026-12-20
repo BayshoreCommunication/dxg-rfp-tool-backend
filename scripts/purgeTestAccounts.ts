@@ -78,6 +78,14 @@ const listDomain = async (onDomain: string) => {
 
 type Plan = { counts: Record<string, number>; run: () => Promise<Record<string, number>> };
 
+// One collection this script clears: count what matches, then delete it.
+type PurgeStep = [name: string, count: () => PromiseLike<number>, remove: () => PromiseLike<{ deletedCount?: number }>];
+const step = <T>(name: string, model: mongoose.Model<T>, filter: mongoose.FilterQuery<T>): PurgeStep => [
+  name,
+  () => model.countDocuments(filter),
+  () => model.deleteMany(filter),
+];
+
 // goingProposalIds (--with-content only): proposals the content step deletes first, so they no
 // longer keep an organization whose every member is removed.
 const plan = async (goingProposalIds: Types.ObjectId[] = []): Promise<Plan & { users: string[]; userIds: string[]; withoutAccount: string[]; organizations: string[]; refused: string[] }> => {
@@ -112,29 +120,29 @@ const plan = async (goingProposalIds: Types.ObjectId[] = []): Promise<Plan & { u
   const byUser = { userId: { $in: userIds } };
   const byOrg = { organizationId: { $in: removable } };
   // scope-exempt: an operator script removing whole accounts and organizations across tenants
-  const steps: Array<[string, mongoose.Model<any>, Record<string, unknown>]> = [
-    ["organizationDomains", OrganizationDomain, byOrg],
-    ["ssoConnections", SsoConnection, byOrg],
-    ["teams", Team, byOrg],
-    ["organizationVendors", OrganizationVendor, byOrg],
-    ["proposalTemplates", ProposalTemplate, byOrg],
-    ["invitationEmailQuotas", InvitationEmailQuota, byOrg],
-    ["invitations", Invitation, { $or: [byOrg, { email: { $in: userEmails } }] }],
-    ["accessRequests", AccessRequest, { $or: [byOrg, { email: { $in: userEmails } }] }],
-    ["teamMemberships", TeamMembership, { $or: [byOrg, byUser] }],
-    ["organizationMemberships", OrganizationMembership, { $or: [byOrg, byUser] }],
-    ["notifications", Notification, { $or: [byOrg, byUser] }],
-    ["settings", Settings, { $or: [byOrg, byUser] }],
-    ["rfpShares", RfpShare, { $or: [byOrg, byUser] }],
-    ["refreshSessions", RefreshSession, byUser],
-    ["userTwoFactor", UserTwoFactor, byUser],
-    ["twoFactorChallenges", TwoFactorChallenge, byUser],
-    ["otps", Otp, { email: { $in: userEmails } }],
-    ["users", User, { _id: { $in: userIds } }],
-    ["organizations", Organization, { _id: { $in: removable } }],
+  const steps: PurgeStep[] = [
+    step("organizationDomains", OrganizationDomain, byOrg),
+    step("ssoConnections", SsoConnection, byOrg),
+    step("teams", Team, byOrg),
+    step("organizationVendors", OrganizationVendor, byOrg),
+    step("proposalTemplates", ProposalTemplate, byOrg),
+    step("invitationEmailQuotas", InvitationEmailQuota, byOrg),
+    step("invitations", Invitation, { $or: [byOrg, { email: { $in: userEmails } }] }),
+    step("accessRequests", AccessRequest, { $or: [byOrg, { email: { $in: userEmails } }] }),
+    step("teamMemberships", TeamMembership, { $or: [byOrg, byUser] }),
+    step("organizationMemberships", OrganizationMembership, { $or: [byOrg, byUser] }),
+    step("notifications", Notification, { $or: [byOrg, byUser] }),
+    step("settings", Settings, { $or: [byOrg, byUser] }),
+    step("rfpShares", RfpShare, { $or: [byOrg, byUser] }),
+    step("refreshSessions", RefreshSession, byUser),
+    step("userTwoFactor", UserTwoFactor, byUser),
+    step("twoFactorChallenges", TwoFactorChallenge, byUser),
+    step("otps", Otp, { email: { $in: userEmails } }),
+    step("users", User, { _id: { $in: userIds } }),
+    step("organizations", Organization, { _id: { $in: removable } }),
   ];
   const counts: Record<string, number> = {};
-  for (const [name, model, filter] of steps) counts[name] = await model.countDocuments(filter);
+  for (const [name, count] of steps) counts[name] = await count();
   return {
     users: users.map((u) => u.email),
     userIds: userIds.map(String),
@@ -144,7 +152,7 @@ const plan = async (goingProposalIds: Types.ObjectId[] = []): Promise<Plan & { u
     counts,
     run: async () => {
       const deleted: Record<string, number> = {};
-      for (const [name, model, filter] of steps) deleted[name] = (await model.deleteMany(filter)).deletedCount ?? 0;
+      for (const [name, , remove] of steps) deleted[name] = (await remove()).deletedCount ?? 0;
       return deleted;
     },
   };

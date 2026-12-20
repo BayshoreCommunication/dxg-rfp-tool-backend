@@ -1,5 +1,5 @@
-import { Request, Response } from "express";
-import { AuthRequest } from "../middleware/auth";
+import type { Request, Response } from "express";
+import type { AuthRequest } from "../middleware/auth";
 import { getAuthenticatedUserAccount } from "../src/modules/auth/composition";
 import { dashboardUrl, discoverSignInMethod, federatedSignIn, manageSsoConnection } from "../src/modules/sso/composition";
 import {

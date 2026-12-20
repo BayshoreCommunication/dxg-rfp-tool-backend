@@ -1,6 +1,6 @@
-import { Response } from "express";
+import type { Response } from "express";
 import mongoose from "mongoose";
-import { AuthRequest } from "../middleware/auth";
+import type { AuthRequest } from "../middleware/auth";
 import { PUBLIC_GRANT_PURPOSES, type PublicGrantPurpose } from "../src/modules/publicAccess/domain/publicGrant";
 import { publicAccess } from "../src/modules/publicAccess/composition";
 import { respondIfProposalAccessDenied } from "../src/modules/identity/application/proposalAccess";
