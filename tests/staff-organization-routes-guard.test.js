@@ -60,6 +60,7 @@ const found = () => {
 
 const EXPECTED = [
   "GET /api/v1/admin/organizations/:organizationId                                         routes/adminOrganizationPlansRoute.ts",
+  "GET /api/v1/admin/organizations/:organizationId/billing                                 routes/adminOrganizationBillingRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/members                                 routes/adminOrganizationContentRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/members/:userId                         routes/adminOrganizationMembersRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/proposals                               routes/adminOrganizationContentRoute.ts",
@@ -104,7 +105,7 @@ test("under /admin/organizations/:organizationId the only routes that are not a 
 
   const staff = all.filter((route) => STAFF_ORGANIZATION.test(route.path));
   const listed = staff.map((route) => `${route.method} ${route.path} ${route.file}`).sort();
-  assert.equal(staff.length, 14, `expected the 14 staff organization routes, found ${staff.length}:\n${listed.join("\n")}`);
+  assert.equal(staff.length, 15, `expected the 15 staff organization routes, found ${staff.length}:\n${listed.join("\n")}`);
   assert.deepEqual(listed, [...EXPECTED].sort());
   // The rule itself, stated on what was found and not on the list above.
   const writes = staff.filter((route) => route.method !== "GET").map((route) => `${route.method} ${route.path}`).sort();
@@ -112,7 +113,7 @@ test("under /admin/organizations/:organizationId the only routes that are not a 
     "POST /api/v1/admin/organizations/:organizationId/block",
     "POST /api/v1/admin/organizations/:organizationId/reactivate",
   ]);
-  assert.equal(staff.filter((route) => route.method === "GET").length, 12);
+  assert.equal(staff.filter((route) => route.method === "GET").length, 13);
   // None of the removed routes is registered, under any mount.
   const everything = new Set(all.map((route) => `${route.method} ${route.path}`));
   assert.equal(REMOVED.length, 12);

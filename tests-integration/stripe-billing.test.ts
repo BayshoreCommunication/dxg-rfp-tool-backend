@@ -50,6 +50,7 @@ const gateway: BillingGateway = {
   async hasLiveSubscription() { return false; },
   async retrieveSubscription(id) { return current && current.id === id ? current : null; },
   async oldestOpenInvoice() { return null; },
+  async listInvoices() { return []; },
 };
 const billing = createBilling({
   gateway: () => gateway,

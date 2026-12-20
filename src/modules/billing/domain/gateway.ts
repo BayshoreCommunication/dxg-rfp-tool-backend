@@ -23,6 +23,18 @@ export type GatewayEvent = {
   object: Record<string, unknown>;
 };
 
+/** Phase 5c: an invoice as the staff Usage and billing tab shows it (no customer details). */
+export type GatewayInvoice = {
+  id: string;
+  number: string | null;
+  status: string;
+  totalCents: number;
+  amountPaidCents: number;
+  currency: string;
+  /** Unix seconds. */
+  created: number;
+};
+
 export type BillingGateway = {
   readonly livemode: boolean;
   /** The price Stripe holds under a lookup key, active or not. */
@@ -43,6 +55,8 @@ export type BillingGateway = {
   /** When the oldest unpaid (open) invoice of a subscription was created, in Unix seconds, or null
       when none is open. The grace period after a failed payment counts from it (phase 3b). */
   oldestOpenInvoice(subscriptionId: string): Promise<number | null>;
+  /** Phase 5c: the customer's latest invoices, newest first. */
+  listInvoices(customerId: string, limit: number): Promise<GatewayInvoice[]>;
   /** Checks the signature and returns the event, or throws BillingError WEBHOOK_SIGNATURE_INVALID. */
   verifyEvent(rawBody: Buffer, signature: string | undefined): GatewayEvent;
 };

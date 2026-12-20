@@ -2,6 +2,10 @@ import { planCatalog } from "../entitlements/infrastructure/postgresPlanCatalog"
 import { createBilling } from "./application/billing";
 import { createBillingSummary } from "./application/billingSummary";
 import { createBillingOverview } from "./application/billingOverview";
+import { createOrganizationBilling } from "./application/organizationBilling";
+import { mongoBillingCustomers } from "./infrastructure/mongoBillingCustomers";
+import { organizationUsage } from "../usageMetering/application";
+import { mongoSecurityAuditWriter } from "../auth/infrastructure/audit/mongoSecurityAuditWriter";
 import { mongoBillingOverview } from "./infrastructure/mongoBillingOverview";
 import { createOwnerNotices } from "./application/ownerNotices";
 import { blockedOrganizationIds, organizationBlockGate } from "../organizationBlock/organizationBlockGate";
@@ -46,6 +50,17 @@ export const billingOverview = createBillingOverview({
   prices: postgresBillingPrices,
   settings: postgresBillingSettings,
   catalog: () => planCatalog(),
+});
+
+/* Phase 5c: one organization's Usage and billing tab for staff. */
+export const organizationBilling = createOrganizationBilling({
+  customers: mongoBillingCustomers,
+  summarize: (organizationId) => billingSummary({ organizationId, roles: [] }, { plans: false }),
+  usage: (staff, organizationId, query) => organizationUsage.get(staff, organizationId, query),
+  prices: postgresBillingPrices,
+  gateway: billingGateway,
+  audit: mongoSecurityAuditWriter,
+  log: (event, details) => console.warn(event, details),
 });
 
 /* Phase 4d: emails to the Owner. */
