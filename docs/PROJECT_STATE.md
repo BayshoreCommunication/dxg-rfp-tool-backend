@@ -1226,7 +1226,9 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    renewal receipts and invoices are Stripe's own customer emails, which must be on in the Stripe
    account. Phase 5a: a read-only staff billing overview (`GET /api/v1/admin/billing/overview`, the
    admin app's Billing page): organizations by plan, MRR and ARR at list price, this month's plan
-   changes and the organizations in their grace period. Not built: credit packs and extra seats (3c,
+   changes and the organizations in their grace period. Phase 5b: the staff organizations list
+   shows each organization's billing status (renewal, end or grace date) and proposals, AI credits
+   and seats against its limits, filtered by plan, billing status and near or over a limit. Not built: credit packs and extra seats (3c,
    need D1), Stripe Tax (D8), the rest of phase 5 (organization billing tab, member usage, alerts,
    platform AI cost, staff grace or trial extensions).
 
