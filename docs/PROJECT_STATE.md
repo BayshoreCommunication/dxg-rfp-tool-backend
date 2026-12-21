@@ -1230,8 +1230,10 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    shows each organization's billing status (renewal, end or grace date) and proposals, AI credits
    and seats against its limits, filtered by plan, billing status and near or over a limit. Phase 5c: each organization's Usage
    and billing tab (six months of usage by month, feature and member, this month's AI cost against
-   its list price, the Stripe customer and latest invoices), one audited staff read. Not built: credit packs and extra seats (3c,
-   need D1), Stripe Tax (D8), the rest of phase 5 (member usage, alerts,
+   its list price, the Stripe customer and latest invoices), one audited staff read. Phase 5d: a
+   member's credits, AI runs and proposals created per month over twelve months (counts only),
+   one audited staff read. Not built: credit packs and extra seats (3c,
+   need D1), Stripe Tax (D8), the rest of phase 5 (alerts,
    platform AI cost, staff grace or trial extensions).
 
 ---
