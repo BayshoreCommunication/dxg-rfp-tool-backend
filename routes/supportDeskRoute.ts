@@ -1,3 +1,4 @@
+import { requirePlanFeature } from "../src/modules/entitlements/http/planGate";
 import { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 import { authenticate, authorize, type AuthRequest } from "../middleware/auth";
@@ -41,7 +42,9 @@ const receiveSupportAttachments = (req: Request, res: Response, next: NextFuncti
 
 // Planner side — any active organization member.
 router.get("/support/tickets", authenticate, controller.listOwnTickets);
-router.post("/support/tickets", authenticate, customerWriteLimit, controller.createTicket);
+// Phase 2c: opening a ticket is the checked use (switchable, report_only until staff turn it on);
+// replies to an open ticket stay open on every plan.
+router.post("/support/tickets", authenticate, requirePlanFeature("support"), customerWriteLimit, controller.createTicket);
 router.get("/support/tickets/unread-count", authenticate, controller.ownUnreadCount);
 router.get("/support/tickets/:ticketId", authenticate, controller.getOwnTicket);
 router.post("/support/tickets/:ticketId/messages", authenticate, customerWriteLimit, controller.replyToOwnTicket);

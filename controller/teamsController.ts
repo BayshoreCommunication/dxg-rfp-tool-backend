@@ -1,3 +1,4 @@
+import { respondIfPlanError } from "../src/modules/entitlements/http/planGate";
 import { randomUUID } from "node:crypto";
 import type { Response } from "express";
 import type { AuthRequest } from "../middleware/auth";
@@ -24,6 +25,7 @@ const fail = (res: Response, error: unknown): void => {
     res.status(error.status).json({ success: false, code: error.code, message: error.message });
     return;
   }
+  if (respondIfPlanError(res, error)) return;
   console.error("Teams error:", error instanceof Error ? error.message : error);
   res.status(500).json({ success: false, code: "TEAMS_INTERNAL_ERROR", message: "The team request could not be completed." });
 };

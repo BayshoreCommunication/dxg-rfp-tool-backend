@@ -3,6 +3,7 @@ import Admin from "../../../../modal/adminModel";
 import Organization from "../../../../modal/organizationModel";
 import SecurityAuditEvent from "../../../../modal/securityAuditEventModel";
 import { blockedSince } from "../../organizationBlock/domain";
+import { isLiveSubscription, LIVE_SUBSCRIPTION_STATUSES } from "../../billing/domain/billing";
 import {
   PLAN_AUDIT,
   type OrganizationPlanDirectory,
@@ -15,7 +16,7 @@ import {
    acts on or lists customer organizations for the staff directory. Nothing here reads the
    caller's tenant context, and nothing reads an organization's RFPs or members. */
 
-const FIELDS = "name slug status kind plan proposalsCreated createdAt blocked";
+const FIELDS = "name slug status kind plan planVersion proposalsCreated createdAt blocked subscription";
 const CUSTOMER = { kind: { $ne: "legacy_holding" } };
 
 const oid = (value: string) => new mongoose.Types.ObjectId(value);
@@ -29,9 +30,11 @@ const record = (doc: Record<string, unknown>): OrganizationPlanRecord => ({
   status: String(doc.status ?? "active"),
   kind: String(doc.kind ?? "customer"),
   plan: text(doc.plan),
+  planVersion: typeof doc.planVersion === "number" ? doc.planVersion : null,
   proposalsCreated: typeof doc.proposalsCreated === "number" ? doc.proposalsCreated : null,
   createdAt: doc.createdAt instanceof Date ? doc.createdAt : null,
   blockedAt: blockedSince(doc),
+  billedByStripe: isLiveSubscription((doc.subscription as { status?: unknown } | null | undefined)?.status),
 });
 
 export const isValidOrganizationId = (value: string) => /^[a-f0-9]{24}$/i.test(value);
@@ -56,15 +59,16 @@ export const mongoOrganizationPlanDirectory: OrganizationPlanDirectory = {
     return doc ? record(doc) : null;
   },
 
-  async changePlan({ organizationId, expectedPlan, plan, audit }) {
+  async changePlan({ organizationId, expectedPlan, plan, planVersion, audit }) {
     const session = await mongoose.startSession();
     let updated: Record<string, unknown> | null = null;
     try {
       await session.withTransaction(async () => {
         // `plan: null` also matches a row with no plan field (written before plans existed).
         updated = await Organization.findOneAndUpdate(
-          { _id: oid(organizationId), ...CUSTOMER, plan: expectedPlan },
-          { $set: { plan } },
+          // Stripe owns the plan of an organization with a live subscription (phase 3a).
+          { _id: oid(organizationId), ...CUSTOMER, plan: expectedPlan, "subscription.status": { $nin: [...LIVE_SUBSCRIPTION_STATUSES] } },
+          { $set: { plan, planVersion } },
           { session, new: true, runValidators: true },
         ).select(FIELDS).lean<Record<string, unknown>>();
         if (!updated) return;

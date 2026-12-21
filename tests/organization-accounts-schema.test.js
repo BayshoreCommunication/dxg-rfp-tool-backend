@@ -49,7 +49,7 @@ test("organization rejects values outside its enums and formats", () => {
     slug: "acme-events",
     kind: "partner",
     type: "nonprofit",
-    plan: "enterprise",
+    plan: "Not A Plan!",
     billingStatus: "trialing",
     country: "USA",
     timeZone: "Mars/Olympus",

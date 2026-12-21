@@ -136,6 +136,8 @@ export const ensureAppRole = async (pool: Pool = postgresPool()): Promise<void> 
   await pool.query("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA rfpilot TO rfpilot_app");
   // /health reads the migration version; without this the API reports itself unhealthy.
   await pool.query("GRANT SELECT ON public.rfpilot_schema_migrations TO rfpilot_app");
+  // Plan catalog editor functions (migration 069) are executable by members of this role only.
+  await pool.query("DO $$ BEGIN IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname='rfpilot_catalog_editor') THEN GRANT rfpilot_catalog_editor TO rfpilot_app; END IF; END $$;");
 };
 
 let mongoConnected = false;

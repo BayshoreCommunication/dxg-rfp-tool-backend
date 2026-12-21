@@ -13,7 +13,8 @@ export const STAY_TABLES = new Set([
   "knowledge_import_batches", "knowledge_import_documents", "knowledge_index_runs", "knowledge_parser_runs",
   "knowledge_release_events", "knowledge_release_fragments", "knowledge_releases", "knowledge_review_versions",
   "knowledge_source_fragments",
-  "ai_budget_accounts", "ai_provider_policies", "ai_kill_switches",
+  "ai_budget_accounts", "ai_provider_policies", "ai_kill_switches", "credit_rules", "ai_model_prices", "usage_events", "usage_balances", "plans", "plan_versions",
+  "plan_enforcement", "plan_limit_events", "plan_version_prices", "billing_events", "billing_settings",
   "assistant_retention_policies", "proposal_intelligence_retention_policies",
 ]);
 

@@ -10,6 +10,7 @@ import {
   respondIfOrganizationBlocked,
   respondWithSecondFactorStep,
 } from "./authController";
+import { respondIfPlanError } from "../src/modules/entitlements/http/planGate";
 import { getAuthenticatedUserAccount } from "../src/modules/auth/composition";
 import { invitations } from "../src/modules/invitations/composition";
 import type { AcceptOutcome, CreateOutcome, DailyLimitReached, InvitationService } from "../src/modules/invitations/application/manageInvitations";
@@ -32,6 +33,8 @@ const fail = (res: Response) => (error: unknown) => {
   // session began: the person is a member by now, so they are told (the link itself answers
   // "not valid" for a blocked organization, in the service).
   if (!res.headersSent && respondIfOrganizationBlocked(res, error)) return;
+  // The organization has no free seat and its seat check is on enforce (phase 2c).
+  if (!res.headersSent && respondIfPlanError(res, error)) return;
   console.error("[Invitations] Request failed:", error instanceof Error ? error.name : "unknown");
   if (!res.headersSent) res.status(500).json({ success: false, message: "Something went wrong with the invitation. Try again." });
 };

@@ -26,6 +26,7 @@ export interface AssistantAttemptLedger {
   begin(input: {
     organizationMongoId: string;
     assistantMessageId: string;
+    actorUserMongoId?: string | null;
     provider: "openai";
     model: string;
   }): Promise<AssistantAttemptHandle>;
@@ -65,6 +66,7 @@ export const postgresAssistantAttemptLedger: AssistantAttemptLedger = {
       runType: "platform_assistant",
       runId: input.assistantMessageId,
       organizationId: await resolveOrganizationId(input.organizationMongoId),
+      actorUserMongoId: input.actorUserMongoId ?? null,
     };
     const attempt = await beginProviderAttempt(context, {
       provider: input.provider,

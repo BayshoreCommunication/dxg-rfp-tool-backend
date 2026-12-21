@@ -1183,6 +1183,42 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    (d) company single sign-on on production, once a DNS TXT record can be
    published; (e) the production-snapshot rehearsal and cutover decisions;
    (f) ORG-503.
+7. Subscriptions (workspace plan `tasks/2026-12-08/subscriptions-and-usage-tracking.md`, Stripe
+   chosen 2026-12-07). Phase 1a, usage metering, is built: migration 066 records the member behind
+   each live AI call, adds read-only versioned credit rates and model prices, and staff can read an
+   organization's credits, runs and AI cost by feature, member and month. Phase 1b adds the usage
+   record (migration 067): append-only usage events for AI calls, proposals created and staff
+   adjustments, monthly balances, credits held by calls in flight, active seats in the staff read,
+   and `npm run backfill:usage-events`. Phase 2a makes plans data (migration 068): a plan catalog
+   (`plans`, `plan_versions`, read-only to tenants, published versions immutable) that every
+   existing plan check now reads through a cached loader, with today's two plans seeded unchanged
+   and the four paid plans as hidden drafts. Phase 2b lets staff manage the catalog in admin
+   (migration 069): create plans, draft, review and publish versions (organizations move at
+   renewal by default, or now), retire plans, add credit rates and model prices, each with a
+   reason in an append-only change history, through narrow database functions; organizations are
+   pinned to their plan version. Per-organization overrides and credit adjustments wait on the
+   owner's decision D10. Before deploying 069, confirm the production migration role can create a
+   role; after it, grant `rfpilot_catalog_editor` to the API's database role. Phase 2c builds every
+   limit check (migration 070): monthly proposal counts, AI credits before each provider call, seats
+   on invitation accept and member reactivate, teams on create, and the remaining features on their
+   routes. Each new check has a staff switch in admin, and every switch starts "report only": it
+   records what it would refuse and refuses nothing, so customers see no change until DXG answers
+   D1 (prices and allowances), D2 (seat limits) and D6 (what happens at a limit) and staff turn a
+   check on. Monthly plan versions can now be published. Not built: per-organization overrides
+   and adjustments (D10), dashboard prompts for the new refusals. Phase 3a adds Stripe billing in test mode
+   (migration 071): staff create a plan version's Stripe prices, the Owner subscribes through
+   Stripe Checkout and manages billing in the Stripe portal, and the signed webhook sets the plan
+   from the subscription (staff can't change a Stripe-billed plan). Needs test keys in the
+   environment to run against Stripe; live mode waits on D8. Phase 3b (migration 072): after a
+   failed payment the organization keeps its plan for a grace period staff set in admin (default
+   7 days, D7), then falls back to the free trial until it pays; the cron worker re-reads past-due
+   subscriptions hourly and every subscription nightly. Phase 4a: the dashboard's Plan & billing
+   page reads `GET /api/organization/billing` (any member: plan, renewal or grace date, proposals,
+   AI credits, members and teams against the plan, the public plans with prices); the Owner
+   subscribes there through Stripe Checkout and opens the Stripe portal. Phase 4b: the Owner and
+   Admins read `GET /api/organization/usage` (D4): AI credits by member, feature and month,
+   proposals by member, RFPilot corrections, for up to 12 months. Not built: credit packs and extra
+   seats (3c, need D1), Stripe Tax (D8), limit banners and Owner emails (4c, 4d).
 
 ---
 

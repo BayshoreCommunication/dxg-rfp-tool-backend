@@ -54,6 +54,11 @@ import platformAssistantRoutes from "./routes/platformAssistantRoute";
 import supportDeskRoutes from "./routes/supportDeskRoute";
 import supportAccessRoutes from "./routes/supportAccessRoute";
 import adminOrganizationPlansRoutes from "./routes/adminOrganizationPlansRoute";
+import adminPlanCatalogRoutes from "./routes/adminPlanCatalogRoute";
+import billingRoutes from "./routes/billingRoute";
+import organizationUsageRoutes from "./routes/organizationUsageRoute";
+import stripeWebhookRoutes from "./routes/stripeWebhookRoute";
+import adminOrganizationUsageRoutes from "./routes/adminOrganizationUsageRoute";
 import adminOrganizationContentRoutes from "./routes/adminOrganizationContentRoute";
 import adminOrganizationMembersRoutes from "./routes/adminOrganizationMembersRoute";
 import adminOrganizationTeamsRoutes from "./routes/adminOrganizationTeamsRoute";
@@ -109,6 +114,8 @@ app.use(cors({
     callback(null, false);
   },
 }));
+// Stripe signs the exact bytes it sends: its webhook reads the raw body, so it comes first.
+app.use("/api/v1/billing", stripeWebhookRoutes);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 if(process.env.OBSERVABILITY_ENABLED!=="true")app.use(morgan("dev"));
@@ -203,6 +210,8 @@ app.use("/api/auth", authRoutes);
 // Organization security: mandatory 2FA and member 2FA reset (ORG-304)
 app.use("/api/organization", organizationSecurityRoutes);
 app.use("/api/organization", organizationSsoRoutes);
+app.use("/api/organization", billingRoutes);
+app.use("/api/organization", organizationUsageRoutes);
 app.use("/api/organization", organizationProfileRoutes);
 
 // Admin routes
@@ -249,6 +258,8 @@ app.use("/api/v1", platformAssistantRoutes);
 app.use("/api/v1", supportDeskRoutes);
 app.use("/api/v1", supportAccessRoutes);
 app.use("/api/v1", adminOrganizationPlansRoutes);
+app.use("/api/v1", adminPlanCatalogRoutes);
+app.use("/api/v1", adminOrganizationUsageRoutes);
 app.use("/api/v1", adminOrganizationContentRoutes);
 app.use("/api/v1", adminOrganizationMembersRoutes);
 app.use("/api/v1", adminOrganizationTeamsRoutes);
