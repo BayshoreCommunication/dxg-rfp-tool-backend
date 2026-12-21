@@ -47,7 +47,7 @@ export const mongoDashboardReadRepository: DashboardReadRepository = {
           .select(
             "_id status isActive isFavorite viewsCount createdAt event contact",
           )
-          .lean(),
+          .lean<Record<string, unknown>[]>(),
       ]);
     return {
       totals: {

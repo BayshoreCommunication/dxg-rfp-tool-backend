@@ -54,7 +54,7 @@ export const mongoAdminUserRepository: AdminUserRepository = {
       delete update.passwordHash;
     }
     const admin = await Admin.findOneAndUpdate({ _id: id, ...tenantFilter() }, { $set: update }, {
-      new: true,
+      returnDocument: "after",
       runValidators: false,
     }).select("-password").lean();
     if (!admin) throw new Error("Admin user disappeared during update");

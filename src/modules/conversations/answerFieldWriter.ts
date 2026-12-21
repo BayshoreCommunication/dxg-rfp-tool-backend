@@ -40,7 +40,7 @@ const ownedDraftFilter = (input: {
   _id: input.proposalMongoId,
   userId: input.actorUserMongoId,
   organizationId: input.organizationMongoId,
-  status: "unsubmitted",
+  status: "unsubmitted" as const,
   isDraft: true,
   isArchived: { $ne: true },
 });
@@ -269,7 +269,8 @@ export const applyAnswersToProposalFields = async (input: {
     // The pre-image tells the caller which blank fields this operation really
     // filled. The update itself remains atomic because the conditional writes
     // above are evaluated against that same document state.
-    { new: false },
+    // Mongoose 9 refuses update pipelines unless the call opts in.
+    { returnDocument: "before", updatePipeline: true },
   )
     .select(["version", ...normalizedFields.map((field) => field.mongoPath)].join(" "))
     .lean<Record<string, unknown>>();

@@ -49,9 +49,8 @@ const refuseUpdate = () => {
 for (const operation of ["updateOne", "updateMany", "findOneAndUpdate", "replaceOne", "findOneAndReplace"] as const) {
   proposalStatusTransitionSchema.pre(operation, refuseUpdate);
 }
-proposalStatusTransitionSchema.pre("save", function rejectResave(next) {
-  if (!this.isNew) return next(new Error("Proposal status transitions are append-only"));
-  next();
+proposalStatusTransitionSchema.pre("save", function rejectResave() {
+  if (!this.isNew) throw new Error("Proposal status transitions are append-only");
 });
 
 export default mongoose.model<IProposalStatusTransition>(
