@@ -90,6 +90,8 @@ const setup = () => {
     versions: [{ version: 1, status: "draft", allowancePeriod: "monthly", limits: limits(), features: allFeatures(true), priceMonthlyCents: 9900, priceYearlyCents: 99000, currency: "usd", note: null, publishedAt: null, createdAt: NOW }],
   }];
   const state = { moveFails: false };
+  const switches = ["proposals", "aiCredits", "seats", "teams", "sendToVendors", "assistant", "investmentGuidance", "microsoftSso", "support"];
+  const modes = {};
   const store = {
     async plans() { return plans; },
     async creditRules() { return []; },
@@ -103,6 +105,8 @@ const setup = () => {
     async recordMove(key, version, moved) { calls.push(["recordMove", key, version, moved]); },
     async addCreditRule() { calls.push(["addCreditRule"]); return "r1"; },
     async addModelPrice() { calls.push(["addModelPrice"]); return "p1"; },
+    async enforcement() { return switches.map((gate) => ({ gate, mode: modes[gate] ?? "report_only", updatedAt: null })); },
+    async setEnforcement(gate, mode, by) { calls.push(["setEnforcement", gate, mode, by.actor, by.reason]); modes[gate] = mode; },
   };
   const subscribers = {
     async counts() { return { total: 3, byVersion: [{ version: null, organizations: 2 }, { version: 1, organizations: 1 }] }; },
@@ -133,7 +137,8 @@ test("the preview compares the draft with the current version and counts organiz
   assert.deepEqual(preview.overLowered, [{ key: "proposals", limit: 1, organizationsOver: 1 }]);
   assert.equal(preview.organizations.total, 3);
   assert.equal(preview.publishable, true);
-  assert.equal((await management.preview(STAFF, "starter")).publishable, false);
+  // Monthly allowances are counted since phase 2c, so a monthly version can be published.
+  assert.equal((await management.preview(STAFF, "starter")).publishable, true);
 });
 
 test("publishing at renewal holds organizations on the current version first, then publishes", async () => {
@@ -167,10 +172,9 @@ test("a failed move after publishing is reported, not hidden, and can be run aga
   assert.ok(calls.some((c) => c[0] === "recordMove"));
 });
 
-test("publishing refuses a stale review, a monthly version, and leaves everything unchanged", async () => {
+test("publishing refuses a stale review and an unknown plan, and leaves everything unchanged", async () => {
   const { management, calls } = setup();
   await assert.rejects(management.publish(STAFF, "free_trial", { version: 3, mode: "now", reason: "go live" }), (e) => e.code === "DRAFT_CHANGED");
-  await assert.rejects(management.publish(STAFF, "starter", { version: 1, mode: "now", reason: "go live" }), (e) => e.code === "MONTHLY_NOT_ENFORCED");
   await assert.rejects(management.publish(STAFF, "nope", { version: 1, mode: "now", reason: "go live" }), (e) => e.code === "PLAN_NOT_FOUND");
   assert.deepEqual(calls, []);
 });
@@ -199,4 +203,33 @@ test("every write route is staff-only and rate-limited; the store writes only th
   for (const fn of ["catalog_create_plan", "catalog_save_draft", "catalog_publish", "catalog_add_credit_rule"]) {
     assert.match(migration, new RegExp(`FUNCTION rfpilot\\.${fn}\\([^)]*\\)\\s*RETURNS [^$]*SECURITY DEFINER SET search_path = pg_catalog, pg_temp`), fn);
   }
+});
+
+test("a monthly version publishes since phase 2c", async () => {
+  const { management, calls } = setup();
+  await management.publish(STAFF, "starter", { version: 1, mode: "now", reason: "Monthly starter" });
+  assert.equal(calls[0][0], "publish");
+});
+
+test("staff set a check's switch with a reason; the registry reports each check's mode", async () => {
+  const { management, calls, invalidated } = setup();
+  const before = await management.read(STAFF);
+  assert.deepEqual(before.registry.limits.map((l) => [l.key, l.mode, l.enforced]), [
+    ["proposals", "report_only", true], ["aiCredits", "report_only", false], ["seats", "report_only", false], ["teams", "report_only", false],
+  ]);
+  assert.equal(before.registry.features.find((f) => f.key === "vendorResponses").mode, "always");
+  assert.equal(before.registry.features.find((f) => f.key === "assistant").mode, "report_only");
+  const after = await management.setEnforcement(STAFF, "seats", { mode: "enforce", reason: "D2 decided" });
+  assert.deepEqual(calls.at(-1), ["setEnforcement", "seats", "enforce", STAFF.adminId, "D2 decided"]);
+  assert.equal(after.registry.limits.find((l) => l.key === "seats").enforced, true);
+  assert.ok(invalidated() >= 1);
+});
+
+test("a switch change refuses an unknown check, an unknown mode, a missing reason and a non-staff caller", async () => {
+  const { management, calls } = setup();
+  await assert.rejects(management.setEnforcement(STAFF, "vendorResponses", { mode: "report_only", reason: "nope" }), (e) => e.code === "PLAN_NOT_FOUND");
+  await assert.rejects(management.setEnforcement(STAFF, "seats", { mode: "off", reason: "nope" }), (e) => e.code === "INVALID_CATALOG_EDIT");
+  await assert.rejects(management.setEnforcement(STAFF, "seats", { mode: "enforce" }));
+  await assert.rejects(management.setEnforcement({ adminId: "x" }, "seats", { mode: "enforce", reason: "nope" }));
+  assert.deepEqual(calls, []);
 });

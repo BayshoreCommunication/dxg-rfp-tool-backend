@@ -29,5 +29,6 @@ router.post("/admin/plan-catalog/plans/:planKey/publish", authenticate, staffOnl
 router.post("/admin/plan-catalog/plans/:planKey/move-organizations", authenticate, staffOnly, catalogWrites, controller.moveOrganizations);
 router.post("/admin/plan-catalog/credit-rules", authenticate, staffOnly, catalogWrites, controller.addCreditRule);
 router.post("/admin/plan-catalog/model-prices", authenticate, staffOnly, catalogWrites, controller.addModelPrice);
+router.put("/admin/plan-catalog/enforcement/:gate", authenticate, staffOnly, catalogWrites, controller.setEnforcement);
 
 export default router;

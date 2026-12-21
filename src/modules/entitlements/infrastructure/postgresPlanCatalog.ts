@@ -8,6 +8,7 @@ import {
   type CatalogPlan,
   type PlanCatalog,
 } from "../domain/planCatalog";
+import { isEnforcementGate, REPORT_ONLY, type EnforcementGate, type EnforcementMode } from "../domain/limits";
 
 /* Reads the plan catalog from Postgres and keeps it in memory, so every plan check stays a plain
    in-memory read. Until the catalog is first read the built-in plans apply (the same plans the code
@@ -40,6 +41,14 @@ const toPlan = (row: Row): CatalogPlan => ({
 });
 
 const readCatalog = async (): Promise<PlanCatalog> => {
+  const switches = await withPostgresTransaction((c) => c.query<{ gate: string; mode: string }>(
+    "SELECT gate, mode FROM rfpilot.plan_enforcement WHERE organization_id IS NULL",
+  ));
+  // A switch that is missing or unreadable is report_only: a new check never refuses by default.
+  const enforcement = new Map<EnforcementGate, EnforcementMode>(REPORT_ONLY);
+  for (const row of switches.rows) {
+    if (isEnforcementGate(row.gate)) enforcement.set(row.gate, row.mode === "enforce" ? "enforce" : "report_only");
+  }
   const rows = await withPostgresTransaction((c) => c.query<Row>(
     `SELECT p.key, p.name, p.visibility, p.sort_order, (p.retired_at IS NOT NULL) AS retired,
             v.version, v.allowance_period, v.limits, v.features
@@ -53,24 +62,17 @@ const readCatalog = async (): Promise<PlanCatalog> => {
   const plans = new Map<string, CatalogPlan>();
   const versions = new Map<string, Map<number, CatalogPlan>>();
   for (const [key, published] of byPlan) {
-    const [latest] = published;
-    // Monthly allowances need the per-period counters of phase 2c. Until then a plan whose latest
-    // version is monthly is left out, so nobody can be put on it and its organizations get the
-    // free trial; earlier monthly versions are left out the same way.
-    if (latest.allowance_period !== "lifetime") {
-      console.error("Plan catalog: monthly plans are not enforced yet; left out:", key);
-      continue;
-    }
     try {
       // One malformed version leaves the whole plan out (its organizations get the free trial).
-      const parsed = published.filter((row) => row.allowance_period === "lifetime").map(toPlan);
+      // Monthly versions are loaded since phase 2c, which counts proposals and credits per month.
+      const parsed = published.map(toPlan);
       plans.set(key, parsed[0]);
       versions.set(key, new Map(parsed.map((plan) => [plan.version, plan])));
     } catch (error) {
       console.error("Plan catalog: plan left out:", key, error instanceof Error ? error.message : "invalid");
     }
   }
-  return capFreeTrial(assertUsableCatalog({ plans, versions, source: "database" }), process.env);
+  return capFreeTrial(assertUsableCatalog({ plans, versions, enforcement, source: "database" }), process.env);
 };
 
 /** Reads the catalog now, at most one read at a time. A failure keeps what is loaded. */

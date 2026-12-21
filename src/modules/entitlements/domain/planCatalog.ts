@@ -1,3 +1,5 @@
+import type { Enforcement } from "./limits";
+
 /* The plan catalog (subscriptions phase 2a). Plans, their limits and their features are data that
    RFPilot staff manage (rfpilot.plans and rfpilot.plan_versions). This file defines only WHICH limits
    and features exist, because each one needs a check somewhere in the code; every number and switch
@@ -19,9 +21,10 @@ export const FEATURE_KEYS = [
 ] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
-/** Limits and features the server checks today. The rest are recorded for phase 2c. */
-export const ENFORCED_LIMITS: readonly LimitKey[] = ["proposals"];
-export const ENFORCED_FEATURES: readonly FeatureKey[] = ["vendorResponses", "proposalIntelligence"];
+/** Limits and features the server checks. Since phase 2c every one has a check; those added in 2c
+    run in the mode staff set (domain/limits.ts), the earlier ones are always enforced. */
+export const ENFORCED_LIMITS: readonly LimitKey[] = LIMIT_KEYS;
+export const ENFORCED_FEATURES: readonly FeatureKey[] = FEATURE_KEYS;
 
 /** The plan an organization falls back to: unknown or missing plans get exactly this. */
 export const FALLBACK_PLAN = "free_trial";
@@ -44,6 +47,8 @@ export type CatalogPlan = {
 };
 
 export type PlanCatalog = {
+  /** The switch of each check added in phase 2c; absent means every one is report_only. */
+  enforcement?: Enforcement;
   /** Each plan's latest published version: what a new organization on the plan gets. */
   plans: ReadonlyMap<string, CatalogPlan>;
   /** Every published version of each plan, for organizations held on an earlier one. */

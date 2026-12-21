@@ -170,6 +170,25 @@ export const reservedCredits = async (c: PoolClient, organizationId: string): Pr
   return Number(rows.rows[0]?.held ?? 0);
 };
 
+/** Credits the plan's AI credit check counts as in use but not yet consumed (subscriptions phase 2c):
+    calls in flight (or crashed) within the reservation window, and calls that succeeded and aren't
+    charged yet (charging is a separate transaction, and the usage backfill catches up a failed one).
+    A run-priced run is charged at most once, so its attempts hold its price once (the largest
+    hold); a token-priced run's attempts each hold their own. */
+export const creditsHeldForLimit = async (c: PoolClient, organizationId: string): Promise<number> => {
+  const rows = await c.query<{ held: string }>(
+    `SELECT coalesce(sum(CASE WHEN g.per_run THEN g.largest ELSE g.total END),0)::numeric AS held
+       FROM (SELECT a.run_type, a.run_id, max(a.reserved_credits) AS largest, sum(a.reserved_credits) AS total,
+                    EXISTS (SELECT 1 FROM rfpilot.credit_rules r WHERE r.feature = a.run_type AND r.unit = 'run') AS per_run
+               FROM rfpilot.ai_provider_attempts a
+              WHERE a.organization_id = $1 AND a.created_at > now() - make_interval(mins => $2)
+                AND (a.state IN ('pending_call','orphaned') OR (a.state = 'succeeded' AND a.charged_credits IS NULL))
+              GROUP BY a.run_type, a.run_id) g`,
+    [organizationId, RESERVATION_WINDOW_MINUTES],
+  );
+  return Number(rows.rows[0]?.held ?? 0);
+};
+
 /** Runs work with the organization (by its Mongo id) set as the tenant. */
 export const withOrganizationTenant = <T>(
   organizationMongoId: string,
