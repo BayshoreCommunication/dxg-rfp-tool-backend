@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import mongoose, { type ClientSession } from "mongoose";
 import type { Pool, PoolClient } from "pg";
-import Organization, { ORGANIZATION_TYPES } from "../../../modal/organizationModel";
+import Organization, { ORGANIZATION_TYPES, type OrganizationType } from "../../../modal/organizationModel";
 import OrganizationMembership from "../../../modal/organizationMembershipModel";
 import Proposal from "../../../modal/proposalsModel";
 import SecurityAuditEvent from "../../../modal/securityAuditEventModel";
@@ -402,7 +402,8 @@ export const placeLegacyCustomer = async (input: {
     try {
       await session.withTransaction(async () => {
         if (target.created) {
-          await Organization.create([{ _id: objectId(targetOrganizationId), ...target.created, slug: slugFor(target.created.name), kind: "customer", status: "active" }], { session });
+          // validateNewOrganization has already checked `type` against ORGANIZATION_TYPES.
+          await Organization.create([{ _id: objectId(targetOrganizationId), ...target.created, type: target.created.type as OrganizationType | null | undefined, slug: slugFor(target.created.name), kind: "customer", status: "active" }], { session });
         }
         // Retiring the holding tenant is the run's claim on it: a run that finds it already
         // retired lost a race and moves nothing.

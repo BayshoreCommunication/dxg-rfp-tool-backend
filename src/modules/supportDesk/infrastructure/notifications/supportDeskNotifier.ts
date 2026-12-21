@@ -1,4 +1,4 @@
-import Admin from "../../../../../modal/adminModel";
+import Admin, { type AdminAccountRole } from "../../../../../modal/adminModel";
 import Organization from "../../../../../modal/organizationModel";
 import { createNotification } from "../../../../../utils/notificationService";
 import { sendCustomEmail } from "../../../../../utils/emailService";
@@ -6,7 +6,7 @@ import { emailButton, emailEyebrow, emailFinePrint, emailHeading, emailNote, ema
 import type { SupportDeskNotifier } from "../../domain/ports/supportDeskPorts";
 import type { SupportTicketRecord, SupportTicketStatus } from "../../domain";
 
-const ADMIN_ROLES = ["admin", "super_admin", "superadmin"];
+const ADMIN_ROLES: AdminAccountRole[] = ["admin", "super_admin", "superadmin"];
 
 const escapeHtml = (value: string): string =>
   value

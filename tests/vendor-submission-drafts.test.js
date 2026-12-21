@@ -655,7 +655,7 @@ test("Mongo draft saves compare-and-swap within the full grant and tenant scope"
     assert.equal(capturedFilter.draftRevision, 7);
     assert.equal(capturedFilter.status, "active");
     assert.deepEqual(capturedUpdate.$inc, { draftRevision: 1 });
-    assert.deepEqual(capturedOptions, { new: true, runValidators: true });
+    assert.deepEqual(capturedOptions, { returnDocument: "after", runValidators: true });
   } finally {
     VendorSubmissionDraft.findOneAndUpdate = original;
   }

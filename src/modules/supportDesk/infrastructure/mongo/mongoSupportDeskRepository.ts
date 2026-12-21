@@ -4,7 +4,7 @@ import SupportMessage from "../../../../../modal/supportMessageModel";
 import SupportCannedReply from "../../../../../modal/supportCannedReplyModel";
 import SupportAttachment from "../../../../../modal/supportAttachmentModel";
 import User from "../../../../../modal/userModel";
-import Admin from "../../../../../modal/adminModel";
+import Admin, { type AdminAccountRole } from "../../../../../modal/adminModel";
 import Organization from "../../../../../modal/organizationModel";
 import { exceptOrganizations } from "../../../organizationBlock/mongoFilter";
 import type {
@@ -90,7 +90,7 @@ const userSummary = (doc: Record<string, unknown>): SupportUserSummary => ({
   role: text(doc.role),
 });
 
-const ADMIN_ROLES = ["admin", "super_admin", "superadmin"];
+const ADMIN_ROLES: AdminAccountRole[] = ["admin", "super_admin", "superadmin"];
 
 const toDate = (value: string | null | undefined): Date | null =>
   value ? new Date(value) : null;
@@ -172,7 +172,7 @@ const listTicketsIn = async (
 
 const metricsIn = async (organizationId: TicketScope, now: Date): Promise<SupportDeskMetrics> => {
   const scope = scopeFilter(organizationId);
-  const active = { $in: ["open", "waiting_on_customer"] };
+  const active = { $in: ["open" as const, "waiting_on_customer" as const] };
   // tenant-scoped: every pipeline and count below starts from scopeFilter (one organization, or
   // platform scope for RFPilot staff)
   const [statusRows, unassigned, unreadRow, firstResponse, resolution, perAgentRows, overdue] = await Promise.all([
@@ -236,7 +236,7 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     const counter = await SupportTicketCounter.findOneAndUpdate(
       { organizationId: oid(input.organizationId) },
       { $inc: { seq: 1 } },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
     ).lean();
     const created = await SupportTicket.create({
       organizationId: oid(input.organizationId),
@@ -253,14 +253,14 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
   },
 
   async findTicket(organizationId, ticketId) {
-    const doc = await SupportTicket.findOne({ _id: oid(ticketId), organizationId: oid(organizationId) }).lean();
-    return doc ? ticketRecord(doc as Record<string, unknown>) : null;
+    const doc = await SupportTicket.findOne({ _id: oid(ticketId), organizationId: oid(organizationId) }).lean<Record<string, unknown>>();
+    return doc ? ticketRecord(doc) : null;
   },
 
   async findTicketInAnyOrganization(ticketId) {
     // scope-exempt: platform scope, RFPilot staff only (agentScopeFor) and the grant check behind a ticket
-    const doc = await SupportTicket.findOne({ _id: oid(ticketId) }).lean();
-    return doc ? ticketRecord(doc as Record<string, unknown>) : null;
+    const doc = await SupportTicket.findOne({ _id: oid(ticketId) }).lean<Record<string, unknown>>();
+    return doc ? ticketRecord(doc) : null;
   },
 
   async listTickets(organizationId, filters) {
@@ -302,9 +302,9 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     const doc = await SupportTicket.findOneAndUpdate(
       { _id: oid(ticketId), organizationId: oid(organizationId) },
       update,
-      { new: true },
-    ).lean();
-    return doc ? ticketRecord(doc as Record<string, unknown>) : null;
+      { returnDocument: "after" },
+    ).lean<Record<string, unknown>>();
+    return doc ? ticketRecord(doc) : null;
   },
 
   async countRequesterUnread(organizationId, requesterUserId) {
@@ -337,8 +337,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     };
     if (!options.includeInternal) query.kind = { $ne: "internal_note" };
     // tenant-scoped: query carries organizationId (built above)
-    const docs = await SupportMessage.find(query).sort({ createdAt: 1, _id: 1 }).limit(500).lean();
-    return docs.map((doc) => messageRecord(doc as Record<string, unknown>));
+    const docs = await SupportMessage.find(query).sort({ createdAt: 1, _id: 1 }).limit(500).lean<Record<string, unknown>[]>();
+    return docs.map((doc) => messageRecord(doc));
   },
 
   async metrics(organizationId, now) {
@@ -357,8 +357,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     })
       .select("name email company role")
       .sort({ name: 1 })
-      .lean();
-    return docs.map((doc) => userSummary(doc as Record<string, unknown>));
+      .lean<Record<string, unknown>[]>();
+    return docs.map((doc) => userSummary(doc));
   },
 
   async listStaffAgents() {
@@ -366,8 +366,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     const docs = await Admin.find({ role: { $in: ADMIN_ROLES }, isBlocked: { $ne: true } })
       .select("name email company role")
       .sort({ name: 1 })
-      .lean();
-    return docs.map((doc) => userSummary(doc as Record<string, unknown>));
+      .lean<Record<string, unknown>[]>();
+    return docs.map((doc) => userSummary(doc));
   },
 
   async staffAgentLoads() {
@@ -389,8 +389,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     })
       .sort({ responseDueAt: 1 })
       .limit(limit)
-      .lean();
-    return docs.map((doc) => ticketRecord(doc as Record<string, unknown>));
+      .lean<Record<string, unknown>[]>();
+    return docs.map((doc) => ticketRecord(doc));
   },
 
   async listNeedingCloseReminder(waitingBefore, limit, exceptOrganizationIds) {
@@ -403,8 +403,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     })
       .sort({ waitingSince: 1 })
       .limit(limit)
-      .lean();
-    return docs.map((doc) => ticketRecord(doc as Record<string, unknown>));
+      .lean<Record<string, unknown>[]>();
+    return docs.map((doc) => ticketRecord(doc));
   },
 
   async listResolvedBefore(resolvedBefore, limit, exceptOrganizationIds) {
@@ -416,8 +416,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     })
       .sort({ resolvedAt: 1 })
       .limit(limit)
-      .lean();
-    return docs.map((doc) => ticketRecord(doc as Record<string, unknown>));
+      .lean<Record<string, unknown>[]>();
+    return docs.map((doc) => ticketRecord(doc));
   },
 
   async listDueToAutoResolve(waitingBefore, remindedBefore, limit, exceptOrganizationIds) {
@@ -430,8 +430,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     })
       .sort({ waitingSince: 1 })
       .limit(limit)
-      .lean();
-    return docs.map((doc) => ticketRecord(doc as Record<string, unknown>));
+      .lean<Record<string, unknown>[]>();
+    return docs.map((doc) => ticketRecord(doc));
   },
 
   async backfillServiceLevels(now) {
@@ -451,12 +451,14 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
       const result = await SupportTicket.updateMany(
         {
           status: "open",
-          priority,
+          priority: priority as keyof typeof RESPONSE_TARGET_MS,
           responseDueAt: { $exists: false },
           lastCustomerMessageAt: { $ne: null },
           $expr: { $gt: ["$lastCustomerMessageAt", { $ifNull: ["$lastAgentMessageAt", new Date(0)] }] },
         },
         [{ $set: { responseDueAt: { $add: ["$lastCustomerMessageAt", ms] }, escalatedAt: now } }],
+        // Mongoose 9 refuses update pipelines unless the call opts in.
+        { updatePipeline: true },
       );
       owed += result.modifiedCount;
     }
@@ -480,11 +482,11 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     // are administrators (`admins`). Ids are unique across both collections.
     const filter = { organizationId: oid(organizationId), _id: { $in: userIds.map(oid) } };
     const [planners, admins] = await Promise.all([
-      User.find(filter).select("name email company role").lean(),
-      Admin.find(filter).select("name email role").lean(),
+      User.find(filter).select("name email company role").lean<Record<string, unknown>[]>(),
+      Admin.find(filter).select("name email role").lean<Record<string, unknown>[]>(),
     ]);
     return new Map(
-      [...planners, ...admins].map((doc) => [String(doc._id), userSummary(doc as Record<string, unknown>)]),
+      [...planners, ...admins].map((doc) => [String(doc._id), userSummary(doc)]),
     );
   },
 
@@ -506,14 +508,14 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
         })),
       })
         .select("name email company role")
-        .lean(),
+        .lean<Record<string, unknown>[]>(),
       // Agents, assignees and authors of agent replies are RFPilot staff, outside the customer's organization.
       Admin.find({ _id: { $in: everyId.map(oid) }, role: { $in: ADMIN_ROLES } })
         .select("name email role")
-        .lean(),
+        .lean<Record<string, unknown>[]>(),
     ]);
     return new Map(
-      [...planners, ...staff].map((doc) => [String(doc._id), userSummary(doc as Record<string, unknown>)]),
+      [...planners, ...staff].map((doc) => [String(doc._id), userSummary(doc)]),
     );
   },
 
@@ -528,8 +530,8 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     const docs = await SupportCannedReply.find({ organizationId: oid(organizationId) })
       .sort({ title: 1 })
       .limit(200)
-      .lean();
-    return docs.map((doc) => cannedRecord(doc as Record<string, unknown>));
+      .lean<Record<string, unknown>[]>();
+    return docs.map((doc) => cannedRecord(doc));
   },
 
   async createCannedReply(input) {
@@ -546,9 +548,9 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
     const doc = await SupportCannedReply.findOneAndUpdate(
       { _id: oid(id), organizationId: oid(organizationId) },
       { $set: patch },
-      { new: true },
-    ).lean();
-    return doc ? cannedRecord(doc as Record<string, unknown>) : null;
+      { returnDocument: "after" },
+    ).lean<Record<string, unknown>>();
+    return doc ? cannedRecord(doc) : null;
   },
 
   async deleteCannedReply(organizationId, id) {
@@ -607,9 +609,9 @@ export const mongoSupportDeskRepository: SupportDeskRepository = {
       organizationId: oid(organizationId),
       ticketId: oid(ticketId),
       "attachments.id": attachmentId,
-    }).lean();
+    }).lean<Record<string, unknown>>();
     if (!doc) return null;
-    const record = messageRecord(doc as Record<string, unknown>);
+    const record = messageRecord(doc);
     const attachment = record.attachments.find((item) => item.id === attachmentId);
     return attachment ? { attachment, messageKind: record.kind } : null;
   },

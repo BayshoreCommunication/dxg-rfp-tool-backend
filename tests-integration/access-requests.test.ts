@@ -83,7 +83,7 @@ after(async () => {
       Notification.deleteMany({ type: 'access_request', 'metadata.organizationId': { $in: ids } }),
       Otp.deleteMany({ email: { $in: emails } }),
     ]);
-    const created = await User.find({ email: { $in: emails } }).select('organizationId').lean();
+    const created = await User.find({ email: { $in: emails } }).select('organizationId').lean<{ organizationId: mongoose.Types.ObjectId }[]>();
     await Organization.deleteMany({ _id: { $in: created.map((u) => u.organizationId) }, slug: { $not: /^intg-members-/ } });
     await User.deleteMany({ email: { $in: emails } });
     await cleanupOrganizations();

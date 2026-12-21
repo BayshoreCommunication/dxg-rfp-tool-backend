@@ -65,7 +65,7 @@ export const mongoRoomRecommendationMutation = {
         ...roomGuards,
       },
       update,
-      { new: true },
+      { returnDocument: "after" },
     ).select("version").lean<{ version: number }>();
     return row ? { version: Number(row.version) } : null;
   },

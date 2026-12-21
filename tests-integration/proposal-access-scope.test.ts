@@ -9,7 +9,7 @@ import http from 'node:http';
 import mongoose from 'mongoose';
 import app from '../server';
 import Organization from '../modal/organizationModel';
-import OrganizationMembership from '../modal/organizationMembershipModel';
+import OrganizationMembership, { type OrganizationRole } from '../modal/organizationMembershipModel';
 import Proposal from '../modal/proposalsModel';
 import RefreshSession from '../modal/refreshSessionModel';
 import VendorResponse from '../modal/vendorResponseModel';
@@ -25,9 +25,9 @@ const orgIds: mongoose.Types.ObjectId[] = [];
 const tokens: Record<string, string> = {};
 const proposals: Record<string, string> = {};
 const responses: Record<string, string> = {};
-const owners: Record<string, unknown> = {};
+const owners: Record<string, mongoose.Types.ObjectId> = {};
 
-const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: string[]) => {
+const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: OrganizationRole[]) => {
   const user = await User.create({ name: key, email: `${key}-${randomMongoId().slice(0, 10)}@example.test`, password: 'not-a-real-hash', role: 'customer', organizationId });
   const membership = await OrganizationMembership.create({ organizationId, userId: user._id, roles, status: 'active' });
   const session = await authenticationSessions.begin({
@@ -37,7 +37,7 @@ const member = async (organizationId: mongoose.Types.ObjectId, key: string, role
   tokens[key] = session.accessToken;
   return user._id;
 };
-const proposal = async (key: string, organizationId: mongoose.Types.ObjectId, userId: unknown) => {
+const proposal = async (key: string, organizationId: mongoose.Types.ObjectId, userId: mongoose.Types.ObjectId) => {
   const created = await Proposal.create({ organizationId, userId, event: { eventName: `Scope ${key}` } });
   proposals[key] = String(created._id);
   owners[key] = userId;

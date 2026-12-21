@@ -10,7 +10,7 @@ import http from 'node:http';
 import mongoose from 'mongoose';
 import app from '../server';
 import Organization from '../modal/organizationModel';
-import OrganizationMembership from '../modal/organizationMembershipModel';
+import OrganizationMembership, { type OrganizationRole } from '../modal/organizationMembershipModel';
 import OrganizationVendor from '../modal/organizationVendorModel';
 import Proposal from '../modal/proposalsModel';
 import ProposalStatusTransition from '../modal/proposalStatusTransitionModel';
@@ -30,7 +30,7 @@ const orgIds: mongoose.Types.ObjectId[] = [];
 const tokens: Record<string, string> = {};
 const MARKER = `VLIST${randomMongoId().slice(0, 10).toUpperCase()}`;
 
-const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: string[]) => {
+const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: OrganizationRole[]) => {
   const user = await User.create({ name: key, email: `${key}-${randomMongoId().slice(0, 10)}@example.com`, password: 'not-a-real-hash', role: 'customer', organizationId });
   const membership = await OrganizationMembership.create({ organizationId, userId: user._id, roles, status: 'active' });
   const session = await authenticationSessions.begin({
