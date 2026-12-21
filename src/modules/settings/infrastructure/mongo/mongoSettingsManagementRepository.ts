@@ -14,7 +14,7 @@ export const mongoSettingsManagementRepository: SettingsManagementRepository = {
       { userId, ...tenantFilter() },
       { $set: updates, $setOnInsert: { userId, ...tenantFilter() } },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
         upsert: true,
         setDefaultsOnInsert: true,

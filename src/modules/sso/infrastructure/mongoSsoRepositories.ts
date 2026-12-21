@@ -57,13 +57,13 @@ export const mongoSsoConnectionRepository = {
     const doc = await SsoConnection.findOneAndUpdate(
       { organizationId: input.organizationId, version: input.expectedVersion },
       { $set: fields, $inc: { version: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<ConnectionDoc | null>();
     return doc ? toStored(doc) : "version_conflict" as const;
   },
   async setStatus(organizationId: string, status: "draft" | "active") {
     const doc = await SsoConnection.findOneAndUpdate(
-      { organizationId }, { $set: { status }, $inc: { version: 1 } }, { new: true },
+      { organizationId }, { $set: { status }, $inc: { version: 1 } }, { returnDocument: "after" },
     ).lean<ConnectionDoc | null>();
     return doc ? toStored(doc) : null;
   },
@@ -115,7 +115,7 @@ const toAccount = (doc: UserDoc | null): FederatedAccount | null => doc ? {
   identities: (doc.federatedIdentities ?? []).map(({ issuer, subject }) => ({ issuer, subject })),
 } : null;
 const ACCOUNT_FIELDS = "_id organizationId isBlocked federatedIdentities role";
-const customerOnly = { role: "customer" };
+const customerOnly = { role: "customer" as const };
 
 const identityOf = (person: VerifiedPerson, at: Date) =>
   ({ provider: person.provider, issuer: person.issuer, subject: person.subject, linkedAt: at });
@@ -165,7 +165,7 @@ export const createMongoFederatedAccounts = (randomPasswordHash: () => Promise<s
               federatedIdentities: [identityOf(person, new Date())],
             },
           },
-          { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true, session },
+          { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true, session },
         ).select("_id").lean<{ _id: mongoose.Types.ObjectId } | null>();
         if (!user) throw new Error("SSO account was not created");
         await OrganizationMembership.create(

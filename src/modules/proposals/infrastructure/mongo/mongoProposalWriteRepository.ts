@@ -115,7 +115,7 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
       { $set: updates },
       // context:"query" binds conditional validators to the query so they can
       // read the pending update; without it they see no lifecycle fields at all.
-      { new: true, ...(runValidators ? { runValidators: true, context: "query" as const } : {}) },
+      { returnDocument: "after", ...(runValidators ? { runValidators: true, context: "query" as const } : {}) },
     )
       .select(DETAIL_PROPOSAL_SELECT)
       .lean();
@@ -127,7 +127,7 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
     const proposal = await Proposal.findOneAndUpdate(
       scoped(ownerUserId, "view", { _id: proposalId }),
       { $inc: { viewsCount: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     )
       .select(DETAIL_PROPOSAL_SELECT)
       .lean();
@@ -139,7 +139,7 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
     const proposal = await Proposal.findOneAndUpdate(
       scoped(ownerUserId, "archive", { _id: proposalId, isArchived: { $ne: true } }),
       { $set: { isArchived: true, archivedAt } },
-      { new: true },
+      { returnDocument: "after" },
     ).select("_id");
     if (!proposal) await explainMiss(ownerUserId, proposalId, "archive");
     return proposal !== null;
@@ -151,7 +151,7 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
     const proposal = await Proposal.findOneAndUpdate(
       scoped(ownerUserId, "archive", { _id: proposalId, isArchived: true, purgeStarted: { $ne: true } }),
       { $set: { isArchived: false }, $unset: { archivedAt: "" } },
-      { new: true },
+      { returnDocument: "after" },
     ).select("_id");
     if (proposal) return true;
     const beingDeleted = await Proposal.findOne(
@@ -181,7 +181,7 @@ export const mongoProposalWriteRepository: ProposalWriteRepository = {
     const started = await Proposal.findOneAndUpdate(
       scoped(ownerUserId, "delete", { _id: proposalId, isArchived: true, purgeStarted: { $ne: true } }),
       { $set: { purgeStarted: true, purgeStartedAt: new Date() } },
-      { new: true, timestamps: false },
+      { returnDocument: "after", timestamps: false },
     ).select("_id");
     if (started) return true;
     const already = await Proposal.findOne(

@@ -23,7 +23,7 @@ export const mongoAdminSelfProfileRepository: AdminSelfProfileRepository = {
     const admin = await Admin.findOneAndUpdate(
       { _id: userId, ...tenantFilter() },
       { $set: update },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).select("-password").lean();
     if (!admin) throw new Error("Admin profile disappeared during update");
     return safeData(admin);

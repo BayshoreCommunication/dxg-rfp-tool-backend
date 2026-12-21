@@ -73,7 +73,9 @@ const VendorSubmissionDraft = require("../modal/vendorSubmissionDraftModel").def
 const hex = (c) => c.repeat(24);
 const A = hex("a"); // blocked
 const B = hex("b"); // not blocked
-const NOW = new Date("2026-11-19T10:00:00Z");
+// Anchored to the real clock: the authenticate path checks a session's expiry against the real
+// time, so a fixed date here made these tests fail once the session it built had expired.
+const NOW = new Date(Math.floor(Date.now() / 60_000) * 60_000);
 const oid = (value) => new mongoose.Types.ObjectId(value);
 const minutesAgo = (n) => new Date(NOW.getTime() - n * 60_000);
 

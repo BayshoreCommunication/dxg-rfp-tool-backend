@@ -141,7 +141,7 @@ export const createMongoInvitationAcceptance = (placeInTeam: TeamPlacement = pla
               isBlocked: false,
             },
           },
-          { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true, session },
+          { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true, session },
         ).select("_id").lean<{ _id: mongoose.Types.ObjectId } | null>();
         if (!user) throw new Error("Invited account was not created");
         return user._id;

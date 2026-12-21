@@ -23,7 +23,7 @@ export const mongoPublicAccessRepository: PublicAccessRepository = {
       tokenHash, purpose, resourceId, revokedAt: null, expiresAt: { $gt: now },
       ...(recipientHash ? { recipientHash } : {}),
       $expr: { $or: [{ $eq: ["$maxUses", null] }, { $lt: ["$useCount", "$maxUses"] }] },
-    }, { $inc: { useCount: 1 }, $set: { lastUsedAt: now } }, { new: true }).select("+tokenHash").lean();
+    }, { $inc: { useCount: 1 }, $set: { lastUsedAt: now } }, { returnDocument: "after" }).select("+tokenHash").lean();
     return grant ? {
       id: String(grant._id),
       organizationId: String(grant.organizationId), resourceId: String(grant.resourceId),

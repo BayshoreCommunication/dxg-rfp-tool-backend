@@ -47,8 +47,8 @@ export const mongoEmailCampaignSendingRepository: EmailCampaignSendingRepository
     const campaign = await EmailCampaign.findOneAndUpdate(
       { _id: campaignId, userId: ownerUserId, ...tenantFilter() },
       { $set: { recipients, sentCount } },
-      { new: true, runValidators: true },
-    ).lean();
+      { returnDocument: "after", runValidators: true },
+    ).lean<Record<string, unknown>>();
     if (!campaign) throw new Error("Email campaign disappeared during delivery");
     return campaign;
   },

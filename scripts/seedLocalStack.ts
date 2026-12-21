@@ -107,7 +107,7 @@ const proposal = (fields: {
   organizationId: fields.organizationId,
   userId: fields.userId,
   teamId: fields.teamId ?? null,
-  status: fields.published ? "submitted" : "unsubmitted",
+  status: fields.published ? ("submitted" as const) : ("unsubmitted" as const),
   isDraft: !fields.published,
   event: {
     eventName: fields.eventName,
@@ -195,7 +195,7 @@ const seedAdmin = async () => {
   const platform = await Organization.findOneAndUpdate(
     { slug: "rfpilot-back-office" },
     { $setOnInsert: { name: "RFPilot Back Office (local)", slug: "rfpilot-back-office", kind: "customer", onboardingStep: "done" } },
-    { upsert: true, new: true, runValidators: true },
+    { upsert: true, returnDocument: "after", runValidators: true },
   );
   const admin = await Admin.findOne({ email: "superadmin@example.com" })
     ?? await Admin.create({ organizationId: platform._id, name: "Sam Superadmin", email: "superadmin@example.com", password: LOCAL_PASSWORD, role: "super_admin" });

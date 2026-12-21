@@ -11,7 +11,7 @@ import mongoose from 'mongoose';
 import app from '../server';
 import Organization from '../modal/organizationModel';
 import OrganizationDomain from '../modal/organizationDomainModel';
-import OrganizationMembership from '../modal/organizationMembershipModel';
+import OrganizationMembership, { type OrganizationRole } from '../modal/organizationMembershipModel';
 import RefreshSession from '../modal/refreshSessionModel';
 import SecurityAuditEvent from '../modal/securityAuditEventModel';
 import User from '../modal/userModel';
@@ -37,7 +37,7 @@ const call = async (method: string, path: string, token: string, body?: unknown)
   return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
 };
 
-const member = async (organizationId: string, who: string, role: string) => {
+const member = async (organizationId: string, who: string, role: OrganizationRole) => {
   const user = await User.create({ name: who, email: `domains-${who}-${tag}@example.com`, password: 'not-used-here', role: 'customer', organizationId });
   await OrganizationMembership.create({ organizationId, userId: user._id, roles: [role], status: 'active' });
   return (await beginAuthenticatedSession({ userId: String(user._id), organizationId, correlationId: randomMongoId() })).accessToken;
