@@ -35,6 +35,7 @@ export default tseslint.config(
       "controller/adminPlanCatalogController.ts",
       "controller/billingController.ts",
       "routes/billingRoute.ts",
+      "routes/organizationUsageRoute.ts",
       "routes/stripeWebhookRoute.ts",
       "routes/adminPlanCatalogRoute.ts",
       "routes/adminOrganizationUsageRoute.ts",

@@ -1215,9 +1215,10 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    subscriptions hourly and every subscription nightly. Phase 4a: the dashboard's Plan & billing
    page reads `GET /api/organization/billing` (any member: plan, renewal or grace date, proposals,
    AI credits, members and teams against the plan, the public plans with prices); the Owner
-   subscribes there through Stripe Checkout and opens the Stripe portal. Not built: credit packs
-   and extra seats (3c, need D1), Stripe Tax (D8), the usage page, limit banners and Owner emails
-   (4b to 4d).
+   subscribes there through Stripe Checkout and opens the Stripe portal. Phase 4b: the Owner and
+   Admins read `GET /api/organization/usage` (D4): AI credits by member, feature and month,
+   proposals by member, RFPilot corrections, for up to 12 months. Not built: credit packs and extra
+   seats (3c, need D1), Stripe Tax (D8), limit banners and Owner emails (4c, 4d).
 
 ---
 
