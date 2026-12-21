@@ -1,3 +1,4 @@
+import { LIVE_SUBSCRIPTION_STATUSES } from "../../billing/domain/billing";
 import Organization from "../../../../modal/organizationModel";
 import OrganizationMembership from "../../../../modal/organizationMembershipModel";
 import Team from "../../../../modal/teamModel";
@@ -60,9 +61,11 @@ export const mongoPlanSubscribers: PlanSubscribers = {
   },
 
   // Only organizations held on another version move: one not held already follows the latest.
+  // An organization paying through Stripe stays on the version it pays for (phase 3a): moving it
+  // means changing its Stripe subscription, which isn't built yet.
   async moveAll(planKey, version) {
     const result = await Organization.updateMany(
-      { $and: [onPlan(planKey), { planVersion: { $type: "number", $ne: version } }] },
+      { $and: [onPlan(planKey), { planVersion: { $type: "number", $ne: version } }, { "subscription.status": { $nin: [...LIVE_SUBSCRIPTION_STATUSES] } }] },
       { $set: { planVersion: version } },
       { runValidators: true },
     );

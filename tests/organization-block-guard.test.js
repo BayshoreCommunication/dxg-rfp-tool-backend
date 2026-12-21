@@ -159,12 +159,14 @@ const EXEMPT = {
   staffSignIn: "EXEMPT: RFPilot staff accounts (`admins`) sign in to the staff organization, which the block route refuses to block; the session still begins through beginAuthenticatedSession",
   logout: "EXEMPT: ends the presented session; a block has already ended every session of the organization, so nothing is revoked and nothing is audited",
   discover: "EXEMPT on purpose: answers one bit per email domain to anyone; it must NOT change with a block, or it would reveal the block",
+  stripeWebhook: "EXEMPT on purpose: Stripe's signed webhook (no session; the signature is the authentication) records what the organization's own subscription is; a blocked organization's billing still has to follow what it pays, and the webhook grants no access",
   ssoStart: "EXEMPT on purpose: redirects anyone who types an email to the identity provider; it must not change with a block. The callback enforces",
 };
 
 /* Every route that is registered without `authenticate` and without `requirePublicGrant`. */
 const PUBLIC_ROUTES = {
   "routes/accessRequestRoute.ts": { "POST /auth/access-requests": ENFORCED.domain },
+  "routes/stripeWebhookRoute.ts": { "POST /stripe/webhook": EXEMPT.stripeWebhook },
   "routes/authRoute.ts": {
     "POST /send-otp": EXEMPT.account,
     "POST /verify-otp": EXEMPT.domainMatch,
