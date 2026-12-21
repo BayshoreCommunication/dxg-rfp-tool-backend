@@ -39,6 +39,8 @@ export interface IOrganization extends Document {
   timeZone: string | null;
   eventsPerYear: number | null;
   plan: OrganizationPlan;
+  /** The plan version the organization is held on; absent means its plan's latest version. */
+  planVersion?: number | null;
   billingStatus: BillingStatus;
   proposalsCreated: number;
   verifiedDomains: string[];
@@ -84,6 +86,7 @@ const organizationSchema = new Schema<IOrganization>(
     },
     eventsPerYear: { type: Number, min: 0, max: 100_000, default: null },
     plan: { type: String, match: PLAN_KEY_PATTERN, default: "free_trial", required: true },
+    planVersion: { type: Number, min: 1, max: 1_000_000, validate: Number.isInteger, default: undefined },
     billingStatus: { type: String, enum: BILLING_STATUSES, default: "none", required: true },
     // Only ever incremented with proposal creation; deleting a proposal never frees a slot.
     proposalsCreated: { type: Number, min: 0, default: 0, required: true },

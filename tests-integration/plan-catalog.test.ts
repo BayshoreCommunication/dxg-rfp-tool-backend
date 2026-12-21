@@ -41,8 +41,8 @@ test("the API loads the published plans, matching the built-in plans exactly", a
   resetPlanCatalogForTests();
   const catalog = await planCatalog({});
   assert.equal(catalog.source, "database");
-  // Drafts and monthly plans are not loaded: only the two published lifetime plans.
-  assert.deepEqual([...catalog.plans.keys()].sort(), ["free_trial", "full_access"]);
+  // Drafts and monthly plans are not loaded; plans other suites publish under their own keys may be.
+  for (const key of ["starter", "professional", "business", "enterprise"]) assert.equal(catalog.plans.has(key), false, key);
   const builtIn = builtInCatalog({});
   for (const key of ["free_trial", "full_access"]) assert.deepEqual(catalog.plans.get(key), builtIn.plans.get(key), key);
   resetPlanCatalogForTests();
@@ -50,9 +50,11 @@ test("the API loads the published plans, matching the built-in plans exactly", a
 
 test("a tenant reads the catalog and can't add, change or remove any of it", async () => {
   const seen = await asTenant((q) => q("SELECT key FROM rfpilot.plans ORDER BY sort_order"));
-  assert.equal(seen.rows.length, 6);
+  for (const key of ["free_trial", "full_access", "starter", "professional", "business", "enterprise"]) {
+    assert.ok(seen.rows.some((row) => row.key === key), key);
+  }
   const versions = await asTenant((q) => q("SELECT count(*)::int AS n FROM rfpilot.plan_versions"));
-  assert.equal(versions.rows[0].n, 6);
+  assert.ok(Number(versions.rows[0].n) >= 6);
   await assert.rejects(asTenant((q) => q(
     "INSERT INTO rfpilot.plans(id,key,name,visibility) VALUES (gen_random_uuid(),'sneaky','Sneaky','public')",
   )), /row-level security|permission denied/);

@@ -1,0 +1,27 @@
+DROP FUNCTION IF EXISTS rfpilot.catalog_history(integer);
+DROP FUNCTION IF EXISTS rfpilot.catalog_add_model_price(text,text,bigint,bigint,timestamptz,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_add_credit_rule(text,text,numeric,timestamptz,integer,text,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_record_move(text,integer,integer,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_publish(text,integer,text,integer,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_discard_draft(text,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_save_draft(text,text,jsonb,jsonb,integer,integer,text,text,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_update_plan(text,text,text,integer,boolean,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_create_plan(text,text,text,integer,text,text);
+DROP FUNCTION IF EXISTS rfpilot.catalog_check_version(text,jsonb,jsonb);
+DROP FUNCTION IF EXISTS rfpilot.catalog_record(text,text,integer,text,text,jsonb);
+DROP POLICY IF EXISTS catalog_writer_add_model_prices ON rfpilot.ai_model_prices;
+DROP POLICY IF EXISTS catalog_writer_read_model_prices ON rfpilot.ai_model_prices;
+DROP POLICY IF EXISTS catalog_writer_add_credit_rules ON rfpilot.credit_rules;
+DROP POLICY IF EXISTS catalog_writer_read_credit_rules ON rfpilot.credit_rules;
+DROP POLICY IF EXISTS catalog_writer_discard_plan_versions ON rfpilot.plan_versions;
+DROP POLICY IF EXISTS catalog_writer_change_plan_versions ON rfpilot.plan_versions;
+DROP POLICY IF EXISTS catalog_writer_add_plan_versions ON rfpilot.plan_versions;
+DROP POLICY IF EXISTS catalog_writer_read_plan_versions ON rfpilot.plan_versions;
+DROP POLICY IF EXISTS catalog_writer_change_plans ON rfpilot.plans;
+DROP POLICY IF EXISTS catalog_writer_add_plans ON rfpilot.plans;
+DROP POLICY IF EXISTS catalog_writer_read_plans ON rfpilot.plans;
+DROP TABLE IF EXISTS rfpilot.catalog_changes;
+DROP FUNCTION IF EXISTS rfpilot.reject_catalog_change_mutation();
+REVOKE ALL ON rfpilot.plans, rfpilot.plan_versions, rfpilot.credit_rules, rfpilot.ai_model_prices FROM rfpilot_catalog_writer;
+REVOKE USAGE ON SCHEMA rfpilot FROM rfpilot_catalog_writer;
+-- The roles (writer and editor) are left in place: roles are cluster-wide, and another database on the cluster may use it.

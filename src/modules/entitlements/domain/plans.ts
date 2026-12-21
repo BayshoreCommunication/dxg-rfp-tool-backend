@@ -38,6 +38,8 @@ export const resolveCatalog = (source?: CatalogSource): PlanCatalog =>
 export type OrganizationPlanState = {
   kind?: string | null;
   plan?: string | null;
+  /** The plan version the organization is held on; absent means the plan's latest version. */
+  planVersion?: number | null;
   proposalsCreated?: number | null;
 };
 
@@ -47,10 +49,14 @@ export const planIdOf = (organization: OrganizationPlanState, source?: CatalogSo
   return typeof organization.plan === "string" && catalog.plans.has(organization.plan) ? organization.plan : FALLBACK_PLAN;
 };
 
-/** The catalog entry of the organization's plan (the free trial when its plan is unknown). */
+/** The catalog entry of the organization's plan (the free trial when its plan is unknown), at the
+    version it is held on; a version the catalog doesn't have reads as the plan's latest. */
 export const planOf = (organization: OrganizationPlanState, source?: CatalogSource): CatalogPlan => {
   const catalog = resolveCatalog(source);
-  return catalog.plans.get(planIdOf(organization, catalog)) as CatalogPlan;
+  const key = planIdOf(organization, catalog);
+  const latest = catalog.plans.get(key) as CatalogPlan;
+  if (organization.plan !== key || typeof organization.planVersion !== "number") return latest;
+  return catalog.versions?.get(key)?.get(organization.planVersion) ?? latest;
 };
 
 /** Legacy holding tenants (ORG-107/110) keep the access they had before plans existed. */
