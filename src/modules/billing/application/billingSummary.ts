@@ -1,6 +1,6 @@
 import { FALLBACK_PLAN, type CatalogPlan, type PlanCatalog } from "../../entitlements/domain/planCatalog";
 import { entitlementsOf, isPlanExempt, planIdOf, planOf, type OrganizationPlanState } from "../../entitlements/domain/plans";
-import { periodKey } from "../../entitlements/domain/limits";
+import { modeOf, periodKey, type EnforcementGate } from "../../entitlements/domain/limits";
 import { hasOrganizationAction } from "../../identity/domain/authorizationPolicy";
 import { BILLING_INTERVALS, BillingError, isLiveSubscription, isPastDue, type BillingInterval, type BillingStatus } from "../domain/billing";
 import type { BillingGateway } from "../domain/gateway";
@@ -31,7 +31,9 @@ export interface BillingAccounts {
   credits(organizationId: string, monthly: boolean): Promise<{ used: number; adjusted: number } | null>;
 }
 
-export type Meter = { used: number; limit: number | null };
+/** `enforced`: reaching the limit refuses the action. false while its plan check is report only
+    (phase 2c switches), so the dashboard doesn't claim a stop that isn't happening. */
+export type Meter = { used: number; limit: number | null; enforced: boolean };
 export type OfferedPlan = {
   key: string;
   name: string;
@@ -85,6 +87,9 @@ export const createBillingSummary = (dependencies: {
   const creditLimit = exempt ? null : plan.limits.aiCredits;
   const credits = await dependencies.accounts.credits(member.organizationId, monthly);
   const gateway = dependencies.gateway();
+  // A lifetime proposal allowance has always been enforced; every other limit follows its switch.
+  const enforced = (gate: EnforcementGate) =>
+    (gate === "proposals" && !monthly) || modeOf(catalog.enforcement, gate) === "enforce";
 
   const subscription = state.subscription;
   let graceEndsAt: string | null = null;
@@ -126,13 +131,14 @@ export const createBillingSummary = (dependencies: {
       : null,
     period: monthly ? periodKey(now) : null,
     usage: {
-      proposals: { used: entitlements.proposals.created, limit: entitlements.proposals.limit },
+      proposals: { used: entitlements.proposals.created, limit: entitlements.proposals.limit, enforced: enforced("proposals") },
       aiCredits: creditLimit === null && !credits ? null : {
         used: Math.max(0, Math.round(credits?.used ?? 0)),
         limit: creditLimit === null ? null : Math.max(0, creditLimit + (credits?.adjusted ?? 0)),
+        enforced: enforced("aiCredits"),
       },
-      seats: { used: state.seatsUsed, limit: exempt ? null : plan.limits.seats },
-      teams: { used: state.teamsUsed, limit: exempt ? null : plan.limits.teams },
+      seats: { used: state.seatsUsed, limit: exempt ? null : plan.limits.seats, enforced: enforced("seats") },
+      teams: { used: state.teamsUsed, limit: exempt ? null : plan.limits.teams, enforced: enforced("teams") },
     },
     plans,
     canManage: hasOrganizationAction(member.roles, "billing:manage") && !exempt,

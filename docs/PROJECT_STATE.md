@@ -1217,8 +1217,11 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    AI credits, members and teams against the plan, the public plans with prices); the Owner
    subscribes there through Stripe Checkout and opens the Stripe portal. Phase 4b: the Owner and
    Admins read `GET /api/organization/usage` (D4): AI credits by member, feature and month,
-   proposals by member, RFPilot corrections, for up to 12 months. Not built: credit packs and extra
-   seats (3c, need D1), Stripe Tax (D8), limit banners and Owner emails (4c, 4d).
+   proposals by member, RFPilot corrections, for up to 12 months. Phase 4c: each meter in the billing
+   summary says whether its plan check is enforced; the dashboard shows a banner at 80% and 100% of
+   proposals or AI credits and on a failed payment, words a stop only for an enforced check, shows
+   every plan refusal as the plan (with a way to Plan & billing) and the seats on the invite dialog.
+   Not built: credit packs and extra seats (3c, need D1), Stripe Tax (D8), Owner emails (4d).
 
 ---
 
