@@ -44,6 +44,15 @@ const overviewReads = securityRateLimit({
   identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
 });
 router.get("/admin/billing/overview", authenticate, staffOnly, overviewReads, billingController.overview);
+// Phase 5e: billing alerts (usage spikes, AI cost above revenue, stuck webhooks, reconciliation
+// changes). Reads every organization's usage under its own tenant: a tighter limit.
+const alertReads = securityRateLimit({
+  name: "billing-alerts-read",
+  limit: 30,
+  windowMs: 15 * 60_000,
+  identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
+});
+router.get("/admin/billing/alerts", authenticate, staffOnly, alertReads, billingController.alerts);
 router.put("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, catalogWrites, billingController.setGraceDays);
 
 export default router;

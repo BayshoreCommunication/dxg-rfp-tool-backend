@@ -3,7 +3,7 @@ import Organization from "../../../modal/organizationModel";
 import User from "../../../modal/userModel";
 import OrganizationMembership from "../../../modal/organizationMembershipModel";
 import { isPlanStaff, type PlanStaff } from "../entitlements/application/manageOrganizationPlans";
-import { summarizeUsage, usageWindow, UsageMeteringError, type UsageSummary } from "./domain";
+import { costFor, summarizeUsage, usageWindow, UsageMeteringError, type UsageSummary } from "./domain";
 import { postgresUsageRepository, type UsageRepository } from "./postgresUsageRepository";
 import type { UsageBalance } from "./usageLedger";
 
@@ -143,3 +143,18 @@ export const createMemberUsage = (repository: UsageRepository = postgresUsageRep
   },
 });
 export const memberUsage = createMemberUsage();
+
+/* Subscriptions phase 5e: one organization's AI provider cost over a window, for the staff
+   alerts. `floorMicros` adds up the runs whose models all had a price, so a missing price makes
+   the cost a lower bound, never a guess. */
+export type OrganizationCost = { costMicros: number | null; floorMicros: number; credits: number; unpricedModels: string[] };
+export const createOrganizationCost = (repository: UsageRepository = postgresUsageRepository) => ({
+  async of(organizationMongoId: string, window: { from: Date; to: Date }): Promise<OrganizationCost> {
+    const { runs, rules, prices } = await repository.load({ organizationMongoId, from: window.from, to: window.to });
+    const summary = summarizeUsage({ from: window.from, to: window.to, runs, rules, prices });
+    let floorMicros = 0;
+    for (const run of runs) floorMicros += costFor(run, prices) ?? 0;
+    return { costMicros: summary.total.costMicros, floorMicros, credits: summary.total.credits, unpricedModels: summary.unpricedModels };
+  },
+});
+export const organizationCost = createOrganizationCost();

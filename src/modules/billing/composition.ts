@@ -4,9 +4,11 @@ import { createBillingSummary } from "./application/billingSummary";
 import { createBillingOverview } from "./application/billingOverview";
 import { createOrganizationBilling } from "./application/organizationBilling";
 import { mongoBillingCustomers } from "./infrastructure/mongoBillingCustomers";
-import { organizationUsage } from "../usageMetering/application";
+import { organizationCost, organizationUsage } from "../usageMetering/application";
 import { mongoSecurityAuditWriter } from "../auth/infrastructure/audit/mongoSecurityAuditWriter";
-import { mongoBillingOverview } from "./infrastructure/mongoBillingOverview";
+import { mongoBillingOverview, mongoReconciliationChanges } from "./infrastructure/mongoBillingOverview";
+import { createBillingAlerts } from "./application/billingAlerts";
+import { postgresAlertSignals } from "./infrastructure/postgresBillingAlerts";
 import { createOwnerNotices } from "./application/ownerNotices";
 import { blockedOrganizationIds, organizationBlockGate } from "../organizationBlock/organizationBlockGate";
 import { activeCustomerOrganizations, mongoOwnerRecipients } from "./infrastructure/mongoOwnerRecipients";
@@ -52,6 +54,17 @@ export const billingOverview = createBillingOverview({
   catalog: () => planCatalog(),
 });
 
+/* Phase 5e: the staff billing alerts. */
+export const billingAlerts = createBillingAlerts({
+  organizations: (afterId, limit) => mongoBillingOverview.organizations(afterId, limit),
+  signals: postgresAlertSignals,
+  cost: (organizationId, window) => organizationCost.of(organizationId, window),
+  reconciliations: mongoReconciliationChanges,
+  prices: postgresBillingPrices,
+  catalog: () => planCatalog(),
+  audit: mongoSecurityAuditWriter,
+  log: (event, details) => console.warn(event, details),
+});
 /* Phase 5c: one organization's Usage and billing tab for staff. */
 export const organizationBilling = createOrganizationBilling({
   customers: mongoBillingCustomers,
