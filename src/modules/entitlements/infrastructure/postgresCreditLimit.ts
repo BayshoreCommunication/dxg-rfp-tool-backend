@@ -101,7 +101,9 @@ const lockOrganization = (c: PoolClient, organizationId: string) =>
   // One key per organization, in the one-key space; run locks use the two-key space (lockAiRun).
   c.query("SELECT pg_advisory_xact_lock(hashtextextended('rfpilot.credit-check:' || $1, 0))", [organizationId]);
 
-const balanceOf = async (c: PoolClient, organizationId: string, monthly: boolean) => {
+/** Credits consumed and adjusted this month (UTC) for a monthly allowance, or all time. Also read
+    by the Plan & billing page (phase 4a), so what it shows is what the check counts. */
+export const balanceOf = async (c: PoolClient, organizationId: string, monthly: boolean) => {
   const rows = await c.query<{ consumed: string; adjusted: string }>(
     `SELECT coalesce(sum(credits_consumed),0)::numeric AS consumed, coalesce(sum(credits_adjusted),0)::numeric AS adjusted
        FROM rfpilot.usage_balances

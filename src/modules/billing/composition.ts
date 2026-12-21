@@ -1,5 +1,7 @@
 import { planCatalog } from "../entitlements/infrastructure/postgresPlanCatalog";
 import { createBilling } from "./application/billing";
+import { createBillingSummary } from "./application/billingSummary";
+import { billingAccounts } from "./infrastructure/billingAccounts";
 import { mongoBillingOrganizations } from "./infrastructure/mongoBillingOrganizations";
 import { postgresBillingEvents, postgresBillingPrices, postgresBillingSettings } from "./infrastructure/postgresBilling";
 import { createStripeGateway, stripeConfigFrom, type BillingGateway } from "./infrastructure/stripeGateway";
@@ -31,4 +33,12 @@ export const billing = createBilling({
   settings: postgresBillingSettings,
   catalog: () => planCatalog(),
   frontendUrl,
+});
+
+export const billingSummary = createBillingSummary({
+  accounts: billingAccounts,
+  prices: postgresBillingPrices,
+  settings: postgresBillingSettings,
+  catalog: () => planCatalog(),
+  gateway: billingGateway,
 });
