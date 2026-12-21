@@ -19,7 +19,7 @@ const PLATFORM_READ_TABLES = [
 // Global configuration rows (organization_id NULL) every organization reads; only migrations write them.
 const GLOBAL_READ_TABLES = ['ai_kill_switches', 'ai_provider_policies'];
 // Usage rates (migration 066): tenants read platform rows and their own, and write none.
-const RATE_TABLES = ['ai_model_prices', 'credit_rules'];
+const RATE_TABLES = ['ai_model_prices', 'credit_rules', 'plan_versions', 'plans'];
 
 const TENANT = '(organization_id = rfpilot.current_organization_id())';
 const TENANT_OR_GLOBAL = '((organization_id IS NULL) OR (organization_id = rfpilot.current_organization_id()))';

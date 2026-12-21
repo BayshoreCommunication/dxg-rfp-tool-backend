@@ -4,10 +4,12 @@ import { createOrganizationPlanManagement } from "./application/manageOrganizati
 import { createOrganizationAccountDetail } from "./application/organizationAccountDetail";
 import { mongoOrganizationAccountSource } from "./infrastructure/mongoOrganizationAccountSource";
 import { isValidOrganizationId, mongoOrganizationPlanDirectory } from "./infrastructure/mongoOrganizationPlanDirectory";
+import { planCatalog } from "./infrastructure/postgresPlanCatalog";
 
 export const organizationPlanManagement = createOrganizationPlanManagement({
   directory: mongoOrganizationPlanDirectory,
   isValidId: isValidOrganizationId,
+  catalog: () => planCatalog(),
 });
 
 export const organizationAccountDetail = createOrganizationAccountDetail({
@@ -16,4 +18,5 @@ export const organizationAccountDetail = createOrganizationAccountDetail({
   audit: mongoSecurityAuditWriter,
   isValidId: isValidOrganizationId,
   passwordSignInEnabled,
+  catalog: () => planCatalog(),
 });

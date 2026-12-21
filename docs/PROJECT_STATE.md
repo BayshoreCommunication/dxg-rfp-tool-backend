@@ -1189,8 +1189,12 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    organization's credits, runs and AI cost by feature, member and month. Phase 1b adds the usage
    record (migration 067): append-only usage events for AI calls, proposals created and staff
    adjustments, monthly balances, credits held by calls in flight, active seats in the staff read,
-   and `npm run backfill:usage-events`. Nothing is enforced yet. Next: phase 2 limits, after DXG's
-   answers on prices, allowances and seat limits; a route for staff adjustments needs the owner.
+   and `npm run backfill:usage-events`. Phase 2a makes plans data (migration 068): a plan catalog
+   (`plans`, `plan_versions`, read-only to tenants, published versions immutable) that every
+   existing plan check now reads through a cached loader, with today's two plans seeded unchanged
+   and the four paid plans as hidden drafts. Nothing new is enforced yet. Next: phase 2b, staff
+   manage the catalog in admin (needs the owner's decision D10 on staff write routes), then 2c
+   limits, after DXG's answers on prices, allowances and seat limits.
 
 ---
 

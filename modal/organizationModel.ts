@@ -8,11 +8,11 @@ export type OrganizationType = (typeof ORGANIZATION_TYPES)[number];
 export const ORGANIZATION_KINDS = ["customer", "legacy_holding"] as const;
 export type OrganizationKind = (typeof ORGANIZATION_KINDS)[number];
 
-// Pricing is by proposals created. What each plan allows is defined in
-// src/modules/entitlements/domain/plans.ts; full_access is assigned by DXG staff until paid
-// plans exist, and paid plans join this list once DXG defines them.
-export const ORGANIZATION_PLANS = ["free_trial", "full_access"] as const;
-export type OrganizationPlan = (typeof ORGANIZATION_PLANS)[number];
+// The organization's plan: a plan key from the plan catalog (rfpilot.plans, managed by RFPilot
+// staff). What each plan allows is in the catalog; an unknown key is held to the free trial
+// (src/modules/entitlements/domain/plans.ts), so a stale value never unlocks anything.
+export const PLAN_KEY_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
+export type OrganizationPlan = string;
 
 export const BILLING_STATUSES = ["none", "active", "past_due", "canceled"] as const;
 export type BillingStatus = (typeof BILLING_STATUSES)[number];
@@ -83,7 +83,7 @@ const organizationSchema = new Schema<IOrganization>(
       validate: { validator: (value: string | null) => value === null || isIanaTimeZone(value), message: "Invalid IANA time zone" },
     },
     eventsPerYear: { type: Number, min: 0, max: 100_000, default: null },
-    plan: { type: String, enum: ORGANIZATION_PLANS, default: "free_trial", required: true },
+    plan: { type: String, match: PLAN_KEY_PATTERN, default: "free_trial", required: true },
     billingStatus: { type: String, enum: BILLING_STATUSES, default: "none", required: true },
     // Only ever incremented with proposal creation; deleting a proposal never frees a slot.
     proposalsCreated: { type: Number, min: 0, default: 0, required: true },

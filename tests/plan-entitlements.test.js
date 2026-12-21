@@ -8,8 +8,12 @@ const {
   entitlementsOf,
   hasFeature,
   planIdOf,
-  planTable,
 } = require("../src/modules/entitlements/domain/plans");
+const { builtInCatalog } = require("../src/modules/entitlements/domain/planCatalog");
+const freeTrialOf = (env) => {
+  const plan = builtInCatalog(env).plans.get("free_trial");
+  return { proposalLimit: plan.limits.proposals, features: { vendorResponses: plan.features.vendorResponses, proposalIntelligence: plan.features.proposalIntelligence } };
+};
 const {
   VENDOR_RESPONSES_CLOSED_BODY,
   createGetEntitlements,
@@ -26,7 +30,7 @@ const free = (proposalsCreated = 0) => ({ kind: "customer", plan: "free_trial", 
 const full = (proposalsCreated = 0) => ({ kind: "customer", plan: "full_access", proposalsCreated });
 
 test("the free trial allows two RFPs and locks both features", () => {
-  assert.deepEqual(planTable({}).free_trial, { proposalLimit: 2, features: { vendorResponses: false, proposalIntelligence: false } });
+  assert.deepEqual(freeTrialOf({}), { proposalLimit: 2, features: { vendorResponses: false, proposalIntelligence: false } });
   assert.equal(canCreateProposal(free(0), {}), true);
   assert.equal(canCreateProposal(free(1), {}), true);
   assert.equal(canCreateProposal(free(2), {}), false);
@@ -61,12 +65,12 @@ test("an absent or unknown plan is held to the free trial", () => {
 });
 
 test("the free-trial limit is configurable and a bad value fails loudly", () => {
-  assert.equal(planTable({ PLAN_FREE_TRIAL_PROPOSAL_LIMIT: "5" }).free_trial.proposalLimit, 5);
-  assert.equal(planTable({ PLAN_FREE_TRIAL_PROPOSAL_LIMIT: " " }).free_trial.proposalLimit, 2);
+  assert.equal(freeTrialOf({ PLAN_FREE_TRIAL_PROPOSAL_LIMIT: "5" }).proposalLimit, 5);
+  assert.equal(freeTrialOf({ PLAN_FREE_TRIAL_PROPOSAL_LIMIT: " " }).proposalLimit, 2);
   assert.equal(canCreateProposal(free(4), { PLAN_FREE_TRIAL_PROPOSAL_LIMIT: "5" }), true);
   assert.equal(canCreateProposal(free(0), { PLAN_FREE_TRIAL_PROPOSAL_LIMIT: "0" }), false);
   for (const bad of ["-1", "two", "2.5", "1e3"]) {
-    assert.throws(() => planTable({ PLAN_FREE_TRIAL_PROPOSAL_LIMIT: bad }), /PLAN_FREE_TRIAL_PROPOSAL_LIMIT/);
+    assert.throws(() => builtInCatalog({ PLAN_FREE_TRIAL_PROPOSAL_LIMIT: bad }), /PLAN_FREE_TRIAL_PROPOSAL_LIMIT/);
   }
 });
 
