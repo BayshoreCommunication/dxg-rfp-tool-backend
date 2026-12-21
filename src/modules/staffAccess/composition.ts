@@ -11,6 +11,8 @@ import { createStaffTeamManagement } from "./application/manageOrganizationTeams
 import { createStaffOrganizationContent } from "./application/readOrganizationContent";
 import { mongoOrganizationBlockStore } from "./infrastructure/mongoOrganizationBlockStore";
 import { mongoStaffMemberDirectory } from "./infrastructure/mongoStaffMemberDirectory";
+import { mongoMemberProposals } from "./infrastructure/mongoMemberProposals";
+import { memberUsage } from "../usageMetering/application";
 import { mongoStaffOrganizationReader } from "./infrastructure/mongoStaffOrganizationReader";
 import { mongoStaffTeamDirectory } from "./infrastructure/mongoStaffTeamDirectory";
 
@@ -29,6 +31,11 @@ export const staffOrganizationContent = createStaffOrganizationContent({
 export const staffMemberManagement = createStaffMemberManagement({
   directory: mongoStaffMemberDirectory,
   audit: mongoSecurityAuditWriter,
+  // Phase 5d: the member usage read (counts and totals; no proposal content).
+  usage: {
+    summarize: (organizationId, userId, window) => memberUsage.summarize(organizationId, userId, window),
+    proposalsByMonth: (organizationId, userId, from, to) => mongoMemberProposals.createdByMonth(organizationId, userId, from, to),
+  },
 });
 
 export const staffTeamManagement = createStaffTeamManagement({

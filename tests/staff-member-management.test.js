@@ -252,12 +252,16 @@ test("audit: no code path of the staff member service writes into the customer o
   assert.doesNotMatch(code, /organization\.member\.|organization\.ownership\.|proposal\.owner\.reassigned|auth\.sessions/);
   // The customer service and its composition are not used: its audit writer and session hook write customer-side events.
   assert.doesNotMatch(service, /createMemberManagement|organizationMembers\/composition|membershipSessions\b/);
-  // The service takes a directory and the audit writer and nothing else: no membership store, no
-  // reassignment store, no session hook.
-  assert.match(service, /type Dependencies = \{\s+directory: StaffMemberDirectory;\s+audit: StaffContentAudit;\s+\};/);
+  // The service takes a directory, the audit writer and (phase 5d) a usage reader, and nothing
+  // else: no membership store, no reassignment store, no session hook.
+  assert.match(service, /type Dependencies = \{\s+directory: StaffMemberDirectory;\s+audit: StaffContentAudit;\s+\/\*\*[^*]*\*\/\s+usage\?: \{\s+summarize\([^)]*\): Promise<MemberUsageSummary>;\s+proposalsByMonth\([^)]*\): Promise<Map<string, number>>;\s+\};\s+now\?: \(\) => Date;\s+\};/);
   assert.doesNotMatch(service, /organizationMembers|MembershipStore|RfpReassignmentStore|MemberSessionHooks|memberPolicy/);
   const composition = read("src/modules/staffAccess/composition.ts");
-  assert.match(composition, /export const staffMemberManagement = createStaffMemberManagement\(\{\s+directory: mongoStaffMemberDirectory,\s+audit: mongoSecurityAuditWriter,\s+\}\);/);
+  assert.match(composition, /export const staffMemberManagement = createStaffMemberManagement\(\{\s+directory: mongoStaffMemberDirectory,\s+audit: mongoSecurityAuditWriter,[\s\S]*?usage: \{\s+summarize: \(organizationId, userId, window\) => memberUsage\.summarize\(organizationId, userId, window\),\s+proposalsByMonth: \(organizationId, userId, from, to\) => mongoMemberProposals\.createdByMonth\(organizationId, userId, from, to\),\s+\},\s+\}\);/);
+  // The usage reader (phase 5d) only reads: the proposal count is an aggregate with no write stage.
+  const proposals = read("src/modules/staffAccess/infrastructure/mongoMemberProposals.ts");
+  assert.doesNotMatch(proposals, /\.(create|insertMany|updateOne|updateMany|findOneAndUpdate|findByIdAndUpdate|deleteOne|deleteMany|findOneAndDelete|replaceOne|bulkWrite|save)\(|\$out|\$merge/);
+  assert.match(proposals, /\$match: \{\s+organizationId: new mongoose\.Types\.ObjectId\(organizationId\),\s+userId: new mongoose\.Types\.ObjectId\(userId\),/);
   assert.doesNotMatch(composition, /membershipSessions|mongoMembershipStore|mongoRfpReassignmentStore|organizationMembers|modules\/teams|auth\/composition/);
   // Nothing sets the staff session markers any more: the staff session hook is gone.
   assert.doesNotMatch(read("src/modules/auth/composition.ts"), /staffMembershipSessions/);
@@ -401,8 +405,8 @@ const request = (overrides = {}) => ({
 test("controller: the organization and member come from the path only; refusals carry code, message and details; an unexpected error is a plain 500; there is no write handler", async () => {
   const { members, audit, calls } = setup();
   const controller = createAdminOrganizationMembersController(members);
-  assert.deepEqual(Object.keys(controller), ["member"], "the read is the only handler");
-  assert.deepEqual(Object.keys(members), ["member"], "and the only method of the service");
+  assert.deepEqual(Object.keys(controller), ["member", "usage"], "the two reads are the only handlers");
+  assert.deepEqual(Object.keys(members), ["member", "memberUsage"], "and the only methods of the service");
   // A body or query that names another organization or member is ignored.
   const res = fakeResponse();
   await controller.member(request({ body: { organizationId: OTHER, userId: FOREIGN }, query: { organizationId: OTHER, userId: FOREIGN } }), res);
@@ -467,14 +471,15 @@ test("routes: the one route is a GET behind authenticate, the staff role guard a
   const { adminOrganizationMembersController: controller } = require("../controller/adminOrganizationMembersController");
   const routes = router.stack.filter((layer) => layer.route).map((layer) => layer.route);
   const describe = (route) => `${Object.keys(route.methods).join(",").toUpperCase()} ${route.path}`;
-  assert.deepEqual(routes.map(describe), ["GET /admin/organizations/:organizationId/members/:userId"]);
+  assert.deepEqual(routes.map(describe), ["GET /admin/organizations/:organizationId/members/:userId", "GET /admin/organizations/:organizationId/members/:userId/usage"]);
   assert.equal(router.stack.every((layer) => layer.route), true, "no router-level middleware that could skip the guard");
-  const [route] = routes;
-  assert.equal(route.stack.length, 4, route.path);
-  assert.equal(route.stack[0].handle, authenticate, route.path);
-  guardRefusesCustomers(route.stack[1].handle, route.path);
-  assert.equal(route.stack[2].handle, staffContentReads, route.path);
-  assert.equal(route.stack[3].handle, controller.member, route.path);
+  for (const [route, handler] of [[routes[0], controller.member], [routes[1], controller.usage]]) {
+    assert.equal(route.stack.length, 4, route.path);
+    assert.equal(route.stack[0].handle, authenticate, route.path);
+    guardRefusesCustomers(route.stack[1].handle, route.path);
+    assert.equal(route.stack[2].handle, staffContentReads, route.path);
+    assert.equal(route.stack[3].handle, handler, route.path);
+  }
   assert.notEqual(staffMemberWrites, staffContentReads);
 
   const source = fs.readFileSync(path.join(__dirname, "../routes/adminOrganizationMembersRoute.ts"), "utf8");
@@ -483,7 +488,10 @@ test("routes: the one route is a GET behind authenticate, the staff role guard a
   assert.match(source, /name: "organization-member-write",\s+limit: 60,\s+windowMs: 15 \* 60_000,\s+identity: \(req: Request\) => \(req as AuthRequest\)\.user\?\.userId/);
   assert.match(source, /const staff = \[authenticate, authorize\("admin", "super_admin", "superadmin"\)\];/);
   const lines = source.split("\n").filter((line) => /^router\./.test(line));
-  assert.deepEqual(lines, ['router.get("/admin/organizations/:organizationId/members/:userId", ...staff, staffContentReads, controller.member);']);
+  assert.deepEqual(lines, [
+    'router.get("/admin/organizations/:organizationId/members/:userId", ...staff, staffContentReads, controller.member);',
+    'router.get("/admin/organizations/:organizationId/members/:userId/usage", ...staff, staffContentReads, controller.usage);',
+  ]);
   assert.doesNotMatch(source, /router\.(post|put|patch|delete|all|use)\(/);
   for (const file of ["routes/adminOrganizationMembersRoute.ts", "controller/adminOrganizationMembersController.ts", "src/modules/staffAccess/application/manageOrganizationMembers.ts", "src/modules/staffAccess/infrastructure/mongoStaffMemberDirectory.ts"]) {
     assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), /proposalTemplate|ProposalTemplate|organizationVendor|OrganizationVendor|proposalsModel|invitationModel|Invitation\b/, file);

@@ -48,6 +48,8 @@ export const createAdminOrganizationMembersController = (management: StaffMember
   const member = (req: AuthRequest) => String(req.params.userId ?? "");
   return {
     member: handle((req) => management.member(staffFrom(req), organization(req), member(req))),
+    // Phase 5d: one member's usage over the last twelve months.
+    usage: handle((req) => management.memberUsage(staffFrom(req), organization(req), member(req))),
   };
 };
 

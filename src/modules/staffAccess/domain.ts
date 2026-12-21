@@ -137,6 +137,10 @@ export const STAFF_MEMBER_AUDIT = {
   ownershipTransferred: "platform.organization_member.ownership_transferred",
 } as const;
 
+/* Subscriptions phase 5d: the staff read of one member's usage over time (credits, AI runs and
+   proposals created; no proposal content). Written in the staff organization, as the member read. */
+export const STAFF_MEMBER_USAGE_AUDIT = { read: "platform.organization_member_usage.read" } as const;
+
 /** A refusal of a staff member, team or block request. `details` are sent with the answer, beside code and message. */
 export class StaffMemberError extends StaffAccessError {
   constructor(code: string, message: string, status: number, readonly details?: Record<string, unknown>) {

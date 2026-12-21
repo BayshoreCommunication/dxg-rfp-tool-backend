@@ -113,3 +113,33 @@ export const createOrganizationUsage = (
 });
 
 export const organizationUsage = createOrganizationUsage();
+
+/* Subscriptions phase 5d: ONE member's AI usage in one organization, for the staff member usage
+   page. The organization's runs in the window are loaded (the query names the organization) and
+   only the member's are summarized, so nothing of another member or organization is counted.
+   No access check here: the staff member service calls it after its own checks. */
+export type MemberUsageSummary = Omit<UsageSummary, "byMember">;
+export const createMemberUsage = (repository: UsageRepository = postgresUsageRepository) => ({
+  async summarize(organizationMongoId: string, userMongoId: string, window: { from: Date; to: Date }): Promise<MemberUsageSummary> {
+    const { runs, rules, prices } = await repository.load({ organizationMongoId, from: window.from, to: window.to });
+    const summary = summarizeUsage({
+      from: window.from,
+      to: window.to,
+      runs: runs.filter((run) => run.actorUserMongoId === userMongoId),
+      rules,
+      prices,
+    });
+    // Everything but the per-member split, which for one member says nothing new.
+    return {
+      from: summary.from,
+      to: summary.to,
+      total: summary.total,
+      byFeature: summary.byFeature,
+      byMonth: summary.byMonth,
+      unratedRuns: summary.unratedRuns,
+      unpricedModels: summary.unpricedModels,
+      unsettledAttempts: summary.unsettledAttempts,
+    };
+  },
+});
+export const memberUsage = createMemberUsage();
