@@ -13,5 +13,5 @@ export const ORGANIZATION_SETUP_REQUIRED = {
 
 export const isAwaitingPlacement = async (organizationId: unknown): Promise<boolean> => {
   if (!mongoose.isValidObjectId(organizationId)) return false;
-  return Boolean(await Organization.exists({ _id: organizationId, kind: "legacy_holding" }));
+  return Boolean(await Organization.exists({ _id: organizationId as mongoose.Types.ObjectId | string, kind: "legacy_holding" }));
 };

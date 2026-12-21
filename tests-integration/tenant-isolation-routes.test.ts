@@ -26,13 +26,13 @@ import { assistantOperationalLimiter } from '../src/modules/platformAssistant/op
 import { closeSupportRedis } from '../src/modules/supportDesk/infrastructure/redis/supportRedis';
 import { closeQueue } from '../src/modules/durableJobs/queue';
 import Organization from '../modal/organizationModel';
-import OrganizationMembership, { CUSTOMER_ORGANIZATION_ROLES } from '../modal/organizationMembershipModel';
+import OrganizationMembership, { CUSTOMER_ORGANIZATION_ROLES, type OrganizationRole } from '../modal/organizationMembershipModel';
 import Proposal from '../modal/proposalsModel';
 import User from '../modal/userModel';
 import VendorResponse from '../modal/vendorResponseModel';
 import { beginAuthenticatedSession } from '../src/modules/auth/composition';
 
-const ROLES = [...CUSTOMER_ORGANIZATION_ROLES, 'knowledge_editor', 'knowledge_approver'];
+const ROLES: OrganizationRole[] = [...CUSTOMER_ORGANIZATION_ROLES, 'knowledge_editor', 'knowledge_approver'];
 const MARKER = `FOREIGN${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
 
 // Routes the sweep cannot call meaningfully: they end the caller's own session or start an
@@ -278,7 +278,7 @@ const snapshotReads = async () => {
   return out;
 };
 
-const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: string[]): Promise<Actor> => {
+const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: OrganizationRole[]): Promise<Actor> => {
   const user = await User.create({ name: `${key} person`, email: `${key}-${randomMongoId().slice(0, 10)}@example.test`, password: 'not-a-real-hash', role: 'customer', organizationId });
   await OrganizationMembership.create({ organizationId, userId: user._id, roles, status: 'active', version: 1, activatedAt: new Date() });
   const session = await beginAuthenticatedSession({ userId: String(user._id), organizationId: String(organizationId), correlationId: randomMongoId() });

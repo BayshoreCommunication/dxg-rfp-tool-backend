@@ -5,7 +5,7 @@ import type { DomainRecord, DomainRepository } from "../../application/manageDom
 import { exceptOrganizations } from "../../../organizationBlock/mongoFilter";
 
 type Row = {
-  _id: unknown; organizationId: unknown; domain: string; status: DomainRecord["status"]; verificationToken: string;
+  _id: unknown; organizationId: mongoose.Types.ObjectId; domain: string; status: DomainRecord["status"]; verificationToken: string;
   method?: DomainRecord["method"]; verifiedByUserId?: unknown; verifiedAt?: Date | null; lastCheckedAt?: Date | null;
   lastCheckOutcome?: string | null; nextCheckAt: Date; createdAt: Date;
 };
@@ -29,8 +29,8 @@ const isDuplicateKey = (error: unknown) => (error as { code?: number })?.code ==
 
 // Organization.verifiedDomains mirrors the verified rows for the signup lookup (ORG-306).
 const mirror = {
-  add: (organizationId: unknown, domain: string) => Organization.updateOne({ _id: organizationId }, { $addToSet: { verifiedDomains: domain } }),
-  remove: (organizationId: unknown, domain: string) => Organization.updateOne({ _id: organizationId }, { $pull: { verifiedDomains: domain } }),
+  add: (organizationId: mongoose.Types.ObjectId, domain: string) => Organization.updateOne({ _id: organizationId }, { $addToSet: { verifiedDomains: domain } }),
+  remove: (organizationId: mongoose.Types.ObjectId, domain: string) => Organization.updateOne({ _id: organizationId }, { $pull: { verifiedDomains: domain } }),
 };
 
 export const mongoDomainRepository: DomainRepository = {
@@ -65,7 +65,7 @@ export const mongoDomainRepository: DomainRepository = {
             verifiedAt: input.now, lastCheckedAt: input.now, nextCheckAt: input.nextCheckAt, lastCheckOutcome: input.outcome,
           },
         },
-        { new: true },
+        { returnDocument: "after" },
       ).lean<Row | null>();
       if (row) await mirror.add(row.organizationId, row.domain);
       return "verified";
@@ -79,7 +79,7 @@ export const mongoDomainRepository: DomainRepository = {
     const row = await OrganizationDomain.findOneAndUpdate(
       { _id: input.id },
       { $set: { status: "unverified", lastCheckedAt: input.now, nextCheckAt: input.nextCheckAt, lastCheckOutcome: input.outcome } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<Row | null>();
     if (row) await mirror.remove(row.organizationId, row.domain);
   },

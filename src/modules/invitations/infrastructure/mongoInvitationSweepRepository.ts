@@ -17,8 +17,8 @@ export const mongoInvitationSweepRepository: InvitationSweepRepository = {
   },
 
   async queueReminders({ now, leadMs, limit, exceptOrganizationIds }) {
-    const window = { ...except(exceptOrganizationIds), status: "pending", expiresAt: { $gt: now, $lte: new Date(now.getTime() + leadMs) }, reminderQueuedAt: null, "delivery.state": "sent" };
-    const candidates = await Invitation.find(window).select("_id").limit(limit).lean<{ _id: unknown }[]>();
+    const window = { ...except(exceptOrganizationIds), status: "pending" as const, expiresAt: { $gt: now, $lte: new Date(now.getTime() + leadMs) }, reminderQueuedAt: null, "delivery.state": "sent" as const };
+    const candidates = await Invitation.find(window).select("_id").limit(limit).lean<{ _id: mongoose.Types.ObjectId }[]>();
     const queued: string[] = [];
     for (const { _id } of candidates) {
       // Conditional on the same window, so a concurrent sweep or a resend in between wins cleanly.

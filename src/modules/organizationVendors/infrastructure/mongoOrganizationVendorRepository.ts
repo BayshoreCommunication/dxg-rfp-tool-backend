@@ -79,7 +79,7 @@ export const mongoOrganizationVendorRepository: OrganizationVendorRepository = {
       const vendor = await OrganizationVendor.findOneAndUpdate(
         { _id: vendorId, organizationId, archived: false },
         { $set: changes },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       ).lean<VendorDocument | null>();
       return vendor ? toRecord(vendor) : null;
     } catch (error) {
@@ -93,7 +93,7 @@ export const mongoOrganizationVendorRepository: OrganizationVendorRepository = {
       const vendor = await OrganizationVendor.findOneAndUpdate(
         { _id: vendorId, organizationId, archived: !archived },
         { $set: { archived, archivedAt: archived ? at : null } },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       ).lean<VendorDocument | null>();
       return vendor ? toRecord(vendor) : null;
     } catch (error) {

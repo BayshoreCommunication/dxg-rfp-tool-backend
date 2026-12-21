@@ -50,7 +50,7 @@ export const scopeProposalFilter = (
 // actor's organization (so the miss was a refusal), and returns quietly when it isn't there.
 export const assertProposalMissIsNotFound = async (actor: RfpActor, proposalId: unknown, action: RfpAction): Promise<void> => {
   if (!mongoose.isValidObjectId(proposalId)) return;
-  const proposal = await Proposal.findOne({ _id: proposalId, organizationId: actor.organizationId })
+  const proposal = await Proposal.findOne({ _id: proposalId as mongoose.Types.ObjectId | string, organizationId: actor.organizationId })
     .select("organizationId userId teamId")
     .lean<{ _id: unknown; organizationId?: unknown; userId?: unknown; teamId?: unknown } | null>();
   if (!proposal) return;

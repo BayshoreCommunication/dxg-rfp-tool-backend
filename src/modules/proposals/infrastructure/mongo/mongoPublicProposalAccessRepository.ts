@@ -103,7 +103,7 @@ export const mongoPublicProposalAccessRepository: PublicProposalAccessRepository
     const proposal = await Proposal.findByIdAndUpdate(
       proposalId,
       { $inc: { viewsCount: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     )
       .select(DETAIL_PROPOSAL_SELECT)
       .lean();

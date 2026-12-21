@@ -17,7 +17,7 @@ import {
    caller's tenant context, and nothing reads an organization's RFPs or members. */
 
 const FIELDS = "name slug status kind plan planVersion proposalsCreated createdAt blocked subscription";
-const CUSTOMER = { kind: { $ne: "legacy_holding" } };
+const CUSTOMER = { kind: { $ne: "legacy_holding" as const } };
 
 const oid = (value: string) => new mongoose.Types.ObjectId(value);
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
@@ -69,7 +69,7 @@ export const mongoOrganizationPlanDirectory: OrganizationPlanDirectory = {
           // Stripe owns the plan of an organization with a live subscription (phase 3a).
           { _id: oid(organizationId), ...CUSTOMER, plan: expectedPlan, "subscription.status": { $nin: [...LIVE_SUBSCRIPTION_STATUSES] } },
           { $set: { plan, planVersion } },
-          { session, new: true, runValidators: true },
+          { session, returnDocument: "after", runValidators: true },
         ).select(FIELDS).lean<Record<string, unknown>>();
         if (!updated) return;
         await SecurityAuditEvent.create([{
