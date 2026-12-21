@@ -33,5 +33,8 @@ router.post("/admin/plan-catalog/model-prices", authenticate, staffOnly, catalog
 router.put("/admin/plan-catalog/enforcement/:gate", authenticate, staffOnly, catalogWrites, controller.setEnforcement);
 // Subscriptions phase 3a: create the Stripe prices of a published version.
 router.post("/admin/plan-catalog/plans/:planKey/versions/:version/stripe-prices", authenticate, staffOnly, catalogWrites, billingController.createStripePrices);
+// Subscriptions phase 3b (D7): days an organization keeps its plan after a failed payment.
+router.get("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, billingController.graceDays);
+router.put("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, catalogWrites, billingController.setGraceDays);
 
 export default router;

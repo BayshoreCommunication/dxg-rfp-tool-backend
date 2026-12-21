@@ -1209,8 +1209,11 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    (migration 071): staff create a plan version's Stripe prices, the Owner subscribes through
    Stripe Checkout and manages billing in the Stripe portal, and the signed webhook sets the plan
    from the subscription (staff can't change a Stripe-billed plan). Needs test keys in the
-   environment to run against Stripe; live mode waits on D8. Not built: grace period (D7), credit
-   packs, extra seats, reconciliation (3b), the dashboard billing page (phase 4).
+   environment to run against Stripe; live mode waits on D8. Phase 3b (migration 072): after a
+   failed payment the organization keeps its plan for a grace period staff set in admin (default
+   7 days, D7), then falls back to the free trial until it pays; the cron worker re-reads past-due
+   subscriptions hourly and every subscription nightly. Not built: credit packs and extra seats
+   (3c, need D1), Stripe Tax (D8), the dashboard billing page (phase 4).
 
 ---
 

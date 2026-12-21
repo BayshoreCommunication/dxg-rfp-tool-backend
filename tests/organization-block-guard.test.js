@@ -268,6 +268,7 @@ const CRON_JOBS = {
   runVendorDraftCleanup: { from: "../src/modules/vendorResponses/composition", runs: ["cleanupExpiredVendorResponseDrafts"], sweep: "vendorDrafts" },
   runInvitationSweep: { from: "../src/modules/invitations/composition", runs: ["sweepInvitations"], sweep: "invitations" },
   runDomainVerificationSweep: { from: "../src/modules/domainVerification/composition", runs: ["domainVerification.sweep"], sweep: "domains" },
+  runBillingChecks: { from: "../src/modules/billing/composition", runs: ["billing.sweepGrace", "billing.reconcile"], exempt: "EXEMPT: keeps each organization's stored plan in step with its Stripe subscription, as the Stripe webhook (also exempt) does; no message, no email, nothing customer-facing, and a blocked organization stays blocked whatever its plan" },
   runOrphanedProposalCheck: { from: "../src/modules/tenancy/migrationVerification", runs: ["findOrphanedProposals"], exempt: "EXEMPT: read-only; logs two counts and writes nothing in any organization" },
 };
 /* The other functions of utils/cronJobs.ts. */
@@ -332,7 +333,7 @@ const LOOPS = {
 /* Every file that calls setInterval, setTimeout or setImmediate, with how many of each. A count
    that grows is a new timer: read it before raising the number. */
 const TIMERS = {
-  "utils/cronJobs.ts": { setInterval: 7, why: "the cron starter: one interval per job in CRON_JOBS" },
+  "utils/cronJobs.ts": { setInterval: 8, setTimeout: 1, why: "the cron starter: one interval per job in CRON_JOBS, and the delayed first run of the billing checks" },
   "src/modules/supportDesk/infrastructure/scheduler/supportDeskSchedule.ts": { setInterval: 1, setTimeout: 1, why: "ENFORCED in supportDesk/application/supportDeskSweeper.ts (SWEEPS.supportDesk): the first run and the 5-minute interval of the one sweeper" },
   "scripts/startDurableDispatcher.ts": { setInterval: 2, why: "EXEMPT: publishes job references from the outbox to Redis and runs nothing; the worker defers a blocked organization's job before claiming it, and reconcile leaves blocked organizations out of its batch" },
   "src/modules/durableJobs/worker.ts": { setInterval: 1, why: "the lease heartbeat of a job that already passed the block check (a job running when the block commits finishes: docs/API.md, known limits)" },

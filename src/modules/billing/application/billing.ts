@@ -7,7 +7,11 @@ import {
   BillingError,
   billingStatusOf,
   effectOf,
+  graceCutoff,
+  graceEnded,
   isBillingInterval,
+  isPastDue,
+  MAX_GRACE_DAYS,
   isHandledEvent,
   isLiveSubscription,
   priceLookupKey,
@@ -17,7 +21,7 @@ import {
 } from "../domain/billing";
 import type { BillingGateway, GatewayEvent, GatewaySubscription } from "../domain/gateway";
 
-/* Subscriptions phase 3a. Stripe owns the subscription of an organization that has one; this
+/* Subscriptions phases 3a and 3b. Stripe owns the subscription of an organization that has one; this
    service starts a checkout or the Stripe portal for the Owner, creates the Stripe prices of a
    plan version for staff, and applies what Stripe reports back through the webhook. */
 
@@ -27,8 +31,11 @@ export type BillingOrganization = {
   kind: string;
   plan: string | null;
   stripeCustomerId: string | null;
-  subscription: { id: string; status: string } | null;
+  subscription: { id: string; status: string; pastDueSince: Date | null } | null;
 };
+
+/** What changed a subscription: a Stripe event, the hourly grace check or the nightly check. */
+export type SubscriptionSource = "stripe_webhook" | "grace_sweep" | "reconciliation";
 
 export type SubscriptionUpdate = {
   /** The plan and version to set, or null to leave the plan as it is (a pending subscription). */
@@ -37,8 +44,12 @@ export type SubscriptionUpdate = {
   subscription: {
     id: string; status: string; priceId: string | null; interval: BillingInterval | null;
     currentPeriodEnd: Date | null; cancelAtPeriodEnd: boolean;
+    /** When the first failed payment was seen (phase 3b); null while the subscription is paid. */
+    pastDueSince: Date | null;
   };
-  eventId: string;
+  /** The Stripe event that brought it, or null for the hourly and nightly checks. */
+  eventId: string | null;
+  source: SubscriptionSource;
 };
 
 export interface BillingOrganizations {
@@ -49,6 +60,16 @@ export interface BillingOrganizations {
       change in the organization's security audit when the plan changes. Null when nothing matched. */
   applySubscription(organizationId: string, customerId: string, update: SubscriptionUpdate):
     Promise<{ fromPlan: string | null; toPlan: string | null } | null>;
+  /** Organizations with a live Stripe subscription stored, in id order after `afterId`. With
+      `pastDueBefore`, only those whose payment failed before then and still hold a paid plan. */
+  withSubscription(options: { afterId: string | null; limit: number; pastDueBefore?: Date }):
+    Promise<Array<{ id: string; subscriptionId: string }>>;
+}
+
+/** Phase 3b: the platform's billing settings (migration 072). */
+export interface BillingSettings {
+  graceDays(): Promise<number>;
+  setGraceDays(days: number, actor: string, reason: string): Promise<void>;
 }
 
 export type VersionPrices = {
@@ -85,7 +106,9 @@ export type BillingDependencies = {
   organizations: BillingOrganizations;
   prices: BillingPrices;
   events: BillingEvents;
+  settings: BillingSettings;
   catalog: () => Promise<PlanCatalog>;
+  now?: () => Date;
   frontendUrl: string;
   log?: (message: string, detail: Record<string, unknown>) => void;
 };
@@ -117,7 +140,8 @@ export const subscriptionIdOf = (event: GatewayEvent): string | null => {
 };
 
 export const createBilling = (dependencies: BillingDependencies) => {
-  const { organizations, prices, events, catalog } = dependencies;
+  const { organizations, prices, events, settings, catalog } = dependencies;
+  const now = dependencies.now ?? (() => new Date());
   const log = dependencies.log ?? ((message, detail) => console.warn(message, detail));
   const returnUrl = `${dependencies.frontendUrl.replace(/\/+$/, "")}/settings/billing`;
 
@@ -267,6 +291,8 @@ export const createBilling = (dependencies: BillingDependencies) => {
       const objectId = idOf(event.object.id);
       // One subscription's webhooks run one at a time, and each reads the subscription again once
       // it holds the lock: the last write is always Stripe's latest state.
+      // Read before the lock: the lock holds a database connection, and this read would take a second.
+      const graceDays = await settings.graceDays();
       const run = () => events.serialize(organization.id, subscription.id, async (): Promise<WebhookResult> => {
         const state = await events.receive(organization.id, event, objectId && STRIPE_ID.object.test(objectId) ? objectId : null);
         if (state === "done") return { outcome: "duplicate" };
@@ -274,24 +300,8 @@ export const createBilling = (dependencies: BillingDependencies) => {
           await events.finish(organization.id, event.id, "ignored", detail);
           return { outcome: "ignored", detail };
         };
-        const latest = await gateway.retrieveSubscription(subscription.id);
-        const stored = await organizations.find(organization.id);
-        if (!latest || !stored || latest.customer !== stored.stripeCustomerId) return ignore("organization_not_matched");
-        // An organization holds one live subscription. Events about an earlier, ended one (or a
-        // second one made outside RFPilot) don't change the plan of the current one.
-        const current = stored.subscription;
-        if (current && current.id !== latest.id && isLiveSubscription(current.status)) {
-          log("billing.webhook.other_subscription", { eventId: event.id, organizationId: organization.id });
-          return ignore("other_subscription");
-        }
-        // Stripe never brings an ended subscription back; a state saying so is stale.
-        if (current && current.id === latest.id && effectOf(current.status) === "ended" && effectOf(latest.status) !== "ended") {
-          return ignore("subscription_ended");
-        }
-        const update = await updateFor(latest, event.id);
-        if (typeof update === "string") return ignore(update);
-        const applied = await organizations.applySubscription(organization.id, latest.customer, update);
-        if (!applied) return ignore("organization_not_matched");
+        const outcome = await applyLatest(gateway, organization.id, subscription.id, event.id, "stripe_webhook", graceDays);
+        if (outcome !== "applied") return ignore(outcome);
         await events.finish(organization.id, event.id, "applied", null);
         return { outcome: "applied" };
       });
@@ -305,10 +315,119 @@ export const createBilling = (dependencies: BillingDependencies) => {
         throw error;
       }
     },
+
+    /** Hourly (cron worker): organizations whose grace period is over fall back to the free trial,
+        after Stripe is asked once more whether they paid. */
+    async sweepGrace() {
+      const graceDays = await settings.graceDays();
+      return resync("grace_sweep", graceDays, graceCutoff(graceDays, now()));
+    },
+
+    /** Nightly (cron worker): every stored subscription is re-read from Stripe, so a webhook that
+        never arrived is caught within a day. */
+    async reconcile() {
+      return resync("reconciliation", await settings.graceDays(), undefined);
+    },
+
+    /** Staff read and change the grace period (D7) in admin, with a reason, like a catalog change. */
+    async graceDays(staff: PlanStaff) {
+      if (!isPlanStaff(staff)) throw new BillingError("FORBIDDEN", "Only RFPilot staff can do this.", 403);
+      return { graceDays: await settings.graceDays() };
+    },
+    async setGraceDays(staff: PlanStaff, input: { graceDays?: unknown; reason?: unknown }) {
+      if (!isPlanStaff(staff)) throw new BillingError("FORBIDDEN", "Only RFPilot staff can do this.", 403);
+      const reason = (() => {
+        try { return parseReason(input.reason); } catch { throw new BillingError("INVALID_CATALOG_EDIT", "Give a reason for this change (3–500 characters).", 400); }
+      })();
+      const days = input.graceDays;
+      if (typeof days !== "number" || !Number.isInteger(days) || days < 0 || days > MAX_GRACE_DAYS) {
+        throw new BillingError("INVALID_GRACE_DAYS", `The grace period is a whole number of days from 0 to ${MAX_GRACE_DAYS}.`, 400);
+      }
+      await settings.setGraceDays(days, staff.adminId, reason);
+      return { graceDays: days };
+    },
   };
 
-  async function updateFor(subscription: GatewaySubscription, eventId: string): Promise<SubscriptionUpdate | string> {
-    const effect = effectOf(subscription.status);
+  /** Reads the subscription from Stripe and stores it on the organization. Runs inside the
+      subscription's lock (events.serialize). Answers "applied" or why nothing was written. */
+  async function applyLatest(gateway: BillingGateway, organizationId: string, subscriptionId: string, eventId: string | null, source: SubscriptionSource, graceDays: number): Promise<string> {
+    const latest = await gateway.retrieveSubscription(subscriptionId);
+    const stored = await organizations.find(organizationId);
+    if (!latest || !stored || latest.customer !== stored.stripeCustomerId || latest.metadata.organizationId !== organizationId) {
+      return "organization_not_matched";
+    }
+    // An organization holds one live subscription. Events about an earlier, ended one (or a
+    // second one made outside RFPilot) don't change the plan of the current one.
+    const current = stored.subscription;
+    if (current && current.id !== latest.id && isLiveSubscription(current.status)) {
+      log("billing.other_subscription", { organizationId, source, ...(eventId ? { eventId } : {}) });
+      return "other_subscription";
+    }
+    if (current && current.id === latest.id && effectOf(current.status) === "ended") {
+      // Stripe never brings an ended subscription back; a state saying so is stale. And one that
+      // was already ended has done its work: the plan is staff's to set now (a later check must
+      // not put a plan staff gave a former subscriber back to the free trial).
+      return effectOf(latest.status) === "ended" ? "already_ended" : "subscription_ended";
+    }
+    // The grace period counts from the oldest invoice still unpaid, as Stripe has it, so a late
+    // webhook or a deploy doesn't start it later. Kept from before if Stripe lists none open.
+    let pastDueSince: Date | null = null;
+    if (isPastDue(latest.status)) {
+      const kept = current?.id === latest.id ? current.pastDueSince : null;
+      const openSince = await gateway.oldestOpenInvoice(latest.id);
+      const fromStripe = openSince !== null ? new Date(openSince * 1000) : null;
+      pastDueSince = [kept, fromStripe].filter((value): value is Date => value !== null).sort((x, y) => x.getTime() - y.getTime())[0] ?? now();
+    }
+    const update = await updateFor(latest, eventId, source, pastDueSince, graceDays);
+    if (typeof update === "string") return update;
+    const applied = await organizations.applySubscription(organizationId, latest.customer, update);
+    return applied ? "applied" : "organization_not_matched";
+  }
+
+  /** Re-reads each subscription from Stripe under its lock (the hourly grace check and the nightly
+      check). One organization failing doesn't stop the others; counts only are reported. */
+  async function resync(source: SubscriptionSource, graceDays: number, pastDueBefore: Date | undefined) {
+    const gateway = gatewayOrFail();
+    const counts = { checked: 0, applied: 0, unchanged: 0, failed: 0, stopped: false };
+    let afterId: string | null = null;
+    let failedInARow = 0;
+    // Pages of 100 organizations; the bound (a million) only keeps a broken cursor from looping.
+    for (let page = 0; page < 10_000; page += 1) {
+      const batch = await organizations.withSubscription({ afterId, limit: 100, ...(pastDueBefore ? { pastDueBefore } : {}) });
+      if (batch.length === 0) break;
+      for (const { id, subscriptionId } of batch) {
+        counts.checked += 1;
+        try {
+          const outcome = await events.serialize(id, subscriptionId, () => applyLatest(gateway, id, subscriptionId, null, source, graceDays));
+          if (outcome === "applied") counts.applied += 1; else counts.unchanged += 1;
+          if (outcome === "organization_not_matched" && source === "grace_sweep") {
+            // Past the grace period but Stripe no longer confirms the subscription: left for staff.
+            log("billing.grace_sweep.unverified", { organizationId: id });
+          }
+          failedInARow = 0;
+        } catch (error) {
+          counts.failed += 1;
+          failedInARow += 1;
+          log(`billing.${source}.failed`, { organizationId: id, code: (error as { code?: unknown; type?: unknown })?.code ?? (error as { type?: unknown })?.type ?? null });
+          // Stripe or the database is down: stop rather than hold a lock per organization for nothing.
+          if (failedInARow >= 5) {
+            counts.stopped = true;
+            log(`billing.${source}.stopped`, { checked: counts.checked });
+            return counts;
+          }
+        }
+      }
+      afterId = batch[batch.length - 1].id;
+      if (batch.length < 100) break;
+    }
+    return counts;
+  }
+
+  async function updateFor(subscription: GatewaySubscription, eventId: string | null, source: SubscriptionSource, pastDueSince: Date | null, graceDays: number): Promise<SubscriptionUpdate | string> {
+    let effect = effectOf(subscription.status);
+    // Phase 3b (D7): a failed payment keeps the plan for the grace period, then the organization
+    // falls back to the free trial until it pays (paying again restores the plan).
+    if (effect === "subscribed" && pastDueSince && graceEnded(pastDueSince, graceDays, now())) effect = "ended";
     let plan: SubscriptionUpdate["plan"] = null;
     if (effect === "subscribed") {
       if (!subscription.priceId) return "no_price";
@@ -329,8 +448,10 @@ export const createBilling = (dependencies: BillingDependencies) => {
         interval: subscription.interval,
         currentPeriodEnd: subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd * 1000) : null,
         cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        pastDueSince,
       },
       eventId,
+      source,
     };
   }
 };
