@@ -1236,9 +1236,13 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    sent): AI usage spikes (5× the 30-day daily average, at least 100 credits), AI cost above the
    monthly list price (or $10 when unpaid), Stripe webhooks received but never applied, and plan
    changes the nightly Stripe check made; first 1,000 organizations, 30 reads per 15 min, one
-   audited staff read. Not built: credit packs and extra seats (3c, need D1), Stripe Tax (D8), the
-   rest of phase 5 (platform AI cost, staff grace or trial extensions), and alerts sent to staff
-   (email or chat) rather than shown on the page.
+   audited staff read. Phase 5f: platform AI cost, every organization's provider attempts (retries
+   and failures included) added up by UTC day, model and feature over 7, 30 or 90 days, with
+   tokens and provider cost at the price in effect each day; sums only, no organization's own
+   figures; first 1,000 organizations, 30 reads per 15 min, one audited staff read. Not built:
+   credit packs and extra seats (3c, need D1), Stripe Tax (D8), the rest of phase 5 (staff grace or
+   trial extensions, plan changes on plan versions, enterprise invoice terms), and alerts sent to
+   staff (email or chat) rather than shown on the page.
 
 ---
 

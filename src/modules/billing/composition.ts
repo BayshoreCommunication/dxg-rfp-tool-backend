@@ -9,6 +9,8 @@ import { mongoSecurityAuditWriter } from "../auth/infrastructure/audit/mongoSecu
 import { mongoBillingOverview, mongoReconciliationChanges } from "./infrastructure/mongoBillingOverview";
 import { createBillingAlerts } from "./application/billingAlerts";
 import { postgresAlertSignals } from "./infrastructure/postgresBillingAlerts";
+import { createPlatformAiCost } from "./application/platformAiCost";
+import { postgresAttemptCosts } from "./infrastructure/postgresPlatformAiCost";
 import { createOwnerNotices } from "./application/ownerNotices";
 import { blockedOrganizationIds, organizationBlockGate } from "../organizationBlock/organizationBlockGate";
 import { activeCustomerOrganizations, mongoOwnerRecipients } from "./infrastructure/mongoOwnerRecipients";
@@ -62,6 +64,13 @@ export const billingAlerts = createBillingAlerts({
   reconciliations: mongoReconciliationChanges,
   prices: postgresBillingPrices,
   catalog: () => planCatalog(),
+  audit: mongoSecurityAuditWriter,
+  log: (event, details) => console.warn(event, details),
+});
+/* Phase 5f: what AI costs RFPilot across every organization, for staff. */
+export const platformAiCost = createPlatformAiCost({
+  organizations: (afterId, limit) => mongoBillingOverview.organizations(afterId, limit),
+  attempts: postgresAttemptCosts,
   audit: mongoSecurityAuditWriter,
   log: (event, details) => console.warn(event, details),
 });
