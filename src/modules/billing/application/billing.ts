@@ -20,6 +20,8 @@ import {
   type BillingStatus,
 } from "../domain/billing";
 import type { BillingGateway, GatewayEvent, GatewaySubscription } from "../domain/gateway";
+import { createHash } from "node:crypto";
+import type { OwnerNotice, PlanChangeReason } from "./ownerNotices";
 
 /* Subscriptions phases 3a and 3b. Stripe owns the subscription of an organization that has one; this
    service starts a checkout or the Stripe portal for the Owner, creates the Stripe prices of a
@@ -111,6 +113,9 @@ export type BillingDependencies = {
   now?: () => Date;
   frontendUrl: string;
   log?: (message: string, detail: Record<string, unknown>) => void;
+  /** Phase 4d: records and sends an email to the Owner. Called after the subscription's lock is
+      released; never throws. Absent: no emails. */
+  notify?: (organizationId: string, notice: OwnerNotice) => Promise<void>;
 };
 
 export type BillingMember = { organizationId: string; userId: string; roles: readonly string[] };
@@ -119,6 +124,9 @@ export type WebhookResult = { outcome: "applied" | "ignored" | "duplicate"; deta
 
 const MONGO_ID = /^[a-f0-9]{24}$/;
 const LEGACY_HOLDING = "legacy_holding";
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Owner notice keys name a subscription or event without storing its Stripe id (migration 073). */
+const keyPart = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 20);
 
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 const idOf = (value: unknown): string | null =>
@@ -144,6 +152,11 @@ export const createBilling = (dependencies: BillingDependencies) => {
   const now = dependencies.now ?? (() => new Date());
   const log = dependencies.log ?? ((message, detail) => console.warn(message, detail));
   const returnUrl = `${dependencies.frontendUrl.replace(/\/+$/, "")}/settings/billing`;
+  /** Sends what applyLatest found worth telling the Owner, once the lock is released. */
+  const tell = async (organizationId: string, notices: readonly OwnerNotice[]) => {
+    if (!dependencies.notify) return;
+    for (const notice of notices) await dependencies.notify(organizationId, notice);
+  };
 
   const gatewayOrFail = (): BillingGateway => {
     const gateway = dependencies.gateway();
@@ -293,6 +306,7 @@ export const createBilling = (dependencies: BillingDependencies) => {
       // it holds the lock: the last write is always Stripe's latest state.
       // Read before the lock: the lock holds a database connection, and this read would take a second.
       const graceDays = await settings.graceDays();
+      const notices: OwnerNotice[] = [];
       const run = () => events.serialize(organization.id, subscription.id, async (): Promise<WebhookResult> => {
         const state = await events.receive(organization.id, event, objectId && STRIPE_ID.object.test(objectId) ? objectId : null);
         if (state === "done") return { outcome: "duplicate" };
@@ -300,13 +314,15 @@ export const createBilling = (dependencies: BillingDependencies) => {
           await events.finish(organization.id, event.id, "ignored", detail);
           return { outcome: "ignored", detail };
         };
-        const outcome = await applyLatest(gateway, organization.id, subscription.id, event.id, "stripe_webhook", graceDays);
+        const outcome = await applyLatest(gateway, organization.id, subscription.id, event.id, "stripe_webhook", graceDays, notices);
         if (outcome !== "applied") return ignore(outcome);
         await events.finish(organization.id, event.id, "applied", null);
         return { outcome: "applied" };
       });
       try {
-        return await run();
+        const result = await run();
+        await tell(organization.id, notices);
+        return result;
       } catch (error) {
         if (error instanceof BillingError && error.code === "ORGANIZATION_NOT_READY") {
           log("billing.webhook.organization_not_ready", { eventId: event.id, organizationId: organization.id });
@@ -350,7 +366,7 @@ export const createBilling = (dependencies: BillingDependencies) => {
 
   /** Reads the subscription from Stripe and stores it on the organization. Runs inside the
       subscription's lock (events.serialize). Answers "applied" or why nothing was written. */
-  async function applyLatest(gateway: BillingGateway, organizationId: string, subscriptionId: string, eventId: string | null, source: SubscriptionSource, graceDays: number): Promise<string> {
+  async function applyLatest(gateway: BillingGateway, organizationId: string, subscriptionId: string, eventId: string | null, source: SubscriptionSource, graceDays: number, notices: OwnerNotice[] = []): Promise<string> {
     const latest = await gateway.retrieveSubscription(subscriptionId);
     const stored = await organizations.find(organizationId);
     if (!latest || !stored || latest.customer !== stored.stripeCustomerId || latest.metadata.organizationId !== organizationId) {
@@ -381,7 +397,48 @@ export const createBilling = (dependencies: BillingDependencies) => {
     const update = await updateFor(latest, eventId, source, pastDueSince, graceDays);
     if (typeof update === "string") return update;
     const applied = await organizations.applySubscription(organizationId, latest.customer, update);
-    return applied ? "applied" : "organization_not_matched";
+    if (!applied) return "organization_not_matched";
+    notices.push(...await noticesFor(latest, current, update, applied, graceDays));
+    return "applied";
+  }
+
+  /** Phase 4d: a payment that has just failed, and a plan that has just changed. */
+  async function noticesFor(
+    latest: GatewaySubscription,
+    current: BillingOrganization["subscription"],
+    update: SubscriptionUpdate,
+    applied: { fromPlan: string | null; toPlan: string | null },
+    graceDays: number,
+  ): Promise<OwnerNotice[]> {
+    const found: OwnerNotice[] = [];
+    const plans = (await catalog()).plans;
+    const nameOf = (key: string | null) => (key ? plans.get(key)?.name ?? key : null);
+    const pastDueSince = update.subscription.pastDueSince;
+    const alreadyPastDue = current?.id === latest.id && current.pastDueSince !== null;
+    // A failure seen only once the grace period is over is told as the plan change it causes.
+    if (pastDueSince && !alreadyPastDue && update.plan?.key !== FALLBACK_PLAN) {
+      found.push({
+        kind: "payment_failed",
+        key: `payment_failed:${keyPart(latest.id)}:${pastDueSince.toISOString()}`,
+        payload: {
+          planName: nameOf(applied.toPlan) ?? "your plan",
+          graceEndsAt: new Date(pastDueSince.getTime() + graceDays * DAY_MS).toISOString(),
+        },
+      });
+    }
+    if (update.plan && applied.toPlan && applied.toPlan !== applied.fromPlan) {
+      const reason: PlanChangeReason = applied.toPlan === FALLBACK_PLAN
+        ? (pastDueSince ? "payment_failed" : "canceled")
+        : !applied.fromPlan || applied.fromPlan === FALLBACK_PLAN ? "subscribed" : "changed";
+      // Each Stripe event at most once; a check without one at most once an hour per plan.
+      const by = update.eventId ? keyPart(update.eventId) : `${update.source}:${now().toISOString().slice(0, 13)}`;
+      found.push({
+        kind: "plan_changed",
+        key: `plan:${keyPart(latest.id)}:${update.plan.key}:${update.plan.version}:${by}`,
+        payload: { fromPlanName: nameOf(applied.fromPlan), toPlanName: nameOf(applied.toPlan)!, reason },
+      });
+    }
+    return found;
   }
 
   /** Re-reads each subscription from Stripe under its lock (the hourly grace check and the nightly
@@ -398,7 +455,9 @@ export const createBilling = (dependencies: BillingDependencies) => {
       for (const { id, subscriptionId } of batch) {
         counts.checked += 1;
         try {
-          const outcome = await events.serialize(id, subscriptionId, () => applyLatest(gateway, id, subscriptionId, null, source, graceDays));
+          const notices: OwnerNotice[] = [];
+          const outcome = await events.serialize(id, subscriptionId, () => applyLatest(gateway, id, subscriptionId, null, source, graceDays, notices));
+          await tell(id, notices);
           if (outcome === "applied") counts.applied += 1; else counts.unchanged += 1;
           if (outcome === "organization_not_matched" && source === "grace_sweep") {
             // Past the grace period but Stripe no longer confirms the subscription: left for staff.

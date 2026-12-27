@@ -1,6 +1,11 @@
 import { planCatalog } from "../entitlements/infrastructure/postgresPlanCatalog";
 import { createBilling } from "./application/billing";
 import { createBillingSummary } from "./application/billingSummary";
+import { createOwnerNotices } from "./application/ownerNotices";
+import { blockedOrganizationIds, organizationBlockGate } from "../organizationBlock/organizationBlockGate";
+import { activeCustomerOrganizations, mongoOwnerRecipients } from "./infrastructure/mongoOwnerRecipients";
+import { defaultOwnerMailer } from "./infrastructure/ownerNoticeEmails";
+import { postgresOwnerNotices } from "./infrastructure/postgresOwnerNotices";
 import { billingAccounts } from "./infrastructure/billingAccounts";
 import { mongoBillingOrganizations } from "./infrastructure/mongoBillingOrganizations";
 import { postgresBillingEvents, postgresBillingPrices, postgresBillingSettings } from "./infrastructure/postgresBilling";
@@ -25,6 +30,25 @@ const billingGateway = (): BillingGateway | null => {
   return gateway;
 };
 
+export const billingSummary = createBillingSummary({
+  accounts: billingAccounts,
+  prices: postgresBillingPrices,
+  settings: postgresBillingSettings,
+  catalog: () => planCatalog(),
+  gateway: billingGateway,
+});
+
+/* Phase 4d: emails to the Owner. */
+export const ownerNotices = createOwnerNotices({
+  store: postgresOwnerNotices,
+  recipients: mongoOwnerRecipients,
+  mailer: defaultOwnerMailer(),
+  summarize: (organizationId) => billingSummary({ organizationId, roles: [] }, { plans: false }),
+  activeCustomerOrganizations,
+  blocked: (organizationId) => organizationBlockGate.isBlocked(organizationId),
+  blockedOrganizationIds,
+});
+
 export const billing = createBilling({
   gateway: billingGateway,
   organizations: mongoBillingOrganizations,
@@ -33,12 +57,5 @@ export const billing = createBilling({
   settings: postgresBillingSettings,
   catalog: () => planCatalog(),
   frontendUrl,
-});
-
-export const billingSummary = createBillingSummary({
-  accounts: billingAccounts,
-  prices: postgresBillingPrices,
-  settings: postgresBillingSettings,
-  catalog: () => planCatalog(),
-  gateway: billingGateway,
+  notify: ownerNotices.notify,
 });

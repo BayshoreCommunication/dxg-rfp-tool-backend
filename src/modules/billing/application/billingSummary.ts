@@ -74,7 +74,11 @@ export const createBillingSummary = (dependencies: {
   catalog: () => Promise<PlanCatalog>;
   gateway: () => BillingGateway | null;
   now?: () => Date;
-}) => async (member: { organizationId: string; roles: readonly string[] }): Promise<BillingSummary> => {
+}) => async (
+  member: { organizationId: string; roles: readonly string[] },
+  /** `plans: false` leaves the plan offers out (the Owner emails' hourly check needs only the meters). */
+  options: { plans?: boolean } = {},
+): Promise<BillingSummary> => {
   const now = dependencies.now?.() ?? new Date();
   const state = MONGO_ID.test(member.organizationId) ? await dependencies.accounts.load(member.organizationId) : null;
   if (!state) throw new BillingError("ORGANIZATION_NOT_FOUND", "The organization was not found.", 404);
@@ -97,7 +101,7 @@ export const createBillingSummary = (dependencies: {
     graceEndsAt = new Date(subscription.pastDueSince.getTime() + (await dependencies.settings.graceDays()) * DAY_MS).toISOString();
   }
 
-  const offered = [...catalog.plans.values()]
+  const offered = options.plans === false ? [] : [...catalog.plans.values()]
     .filter((entry) => entry.visibility === "public" && !entry.retired && entry.key !== FALLBACK_PLAN)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.key.localeCompare(b.key));
   const plans: OfferedPlan[] = [];

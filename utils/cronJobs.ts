@@ -273,6 +273,27 @@ export const runBillingChecks = async () => {
   }
 };
 
+// Subscriptions phase 4d. Hourly: emails to each organization's Owner at 80% and 100% of the
+// proposals or AI credits its plan includes, and a retry of any Owner email that failed to send.
+// Counts only.
+let ownerNoticesRunning = false;
+export const runOwnerNotices = async () => {
+  if (ownerNoticesRunning) return;
+  ownerNoticesRunning = true;
+  try {
+    const { ownerNotices } = await import("../src/modules/billing/composition");
+    const result = await ownerNotices.sweep();
+    if (result.recorded > 0 || result.sent > 0 || result.failed > 0 || result.errors > 0) {
+      console.log(`[Cron] Owner emails: ${result.checked} organizations checked, ${result.recorded} new, ${result.sent} sent, ${result.failed} failed to send, ${result.errors} errors${result.stopped ? ", stopped after repeated errors" : ""}`);
+    }
+  } catch (error) {
+    const code = (error as { code?: unknown })?.code;
+    console.error("[Cron] Owner emails failed", typeof code === "string" ? code : (error as { name?: unknown })?.name ?? "unknown");
+  } finally {
+    ownerNoticesRunning = false;
+  }
+};
+
 export const startCronJobs = () => {
   // Run once immediately on startup
   runExpirationCheck();
@@ -322,6 +343,14 @@ export const startCronJobs = () => {
   }, 5 * 60 * 1000);
   setInterval(() => {
     void runBillingChecks();
+  }, 60 * 60 * 1000);
+
+  // After the billing checks have had a chance to apply Stripe's state.
+  setTimeout(() => {
+    void runOwnerNotices();
+  }, 10 * 60 * 1000);
+  setInterval(() => {
+    void runOwnerNotices();
   }, 60 * 60 * 1000);
 
   // Read-only, so it also runs on startup and gives a deploy an immediate reading.

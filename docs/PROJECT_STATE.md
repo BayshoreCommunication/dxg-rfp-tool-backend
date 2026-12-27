@@ -1246,7 +1246,10 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    summary says whether its plan check is enforced; the dashboard shows a banner at 80% and 100% of
    proposals or AI credits and on a failed payment, words a stop only for an enforced check, shows
    every plan refusal as the plan (with a way to Plan & billing) and the seats on the invite dialog.
-   Not built: credit packs and extra seats (3c, need D1), Stripe Tax (D8), Owner emails (4d).
+   Phase 4d: the Owner is emailed at 80% and 100% of proposals or AI credits (an hourly check), when
+   a payment fails and when the plan changes (from what billing applies), each once (migration 073);
+   renewal receipts and invoices are Stripe's own customer emails, which must be on in the Stripe
+   account. Not built: credit packs and extra seats (3c, need D1), Stripe Tax (D8).
    Phases 2a–4c are on production since 2026-12-21 (see "Release 2026-12-21"); 4d and the
    admin screens (phase 5) are in review.
 
