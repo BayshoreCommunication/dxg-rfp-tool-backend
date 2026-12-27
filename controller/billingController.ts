@@ -6,7 +6,14 @@ import type { Billing, BillingMember } from "../src/modules/billing/application/
 import { BillingError } from "../src/modules/billing/domain/billing";
 import type { BillingSummary } from "../src/modules/billing/application/billingSummary";
 import type { BillingOverview } from "../src/modules/billing/application/billingOverview";
-import { billing as defaultBilling, billingOverview as defaultOverview, billingSummary as defaultSummary } from "../src/modules/billing/composition";
+import type { OrganizationBillingDetail } from "../src/modules/billing/application/organizationBilling";
+import { UsageMeteringError } from "../src/modules/usageMetering/domain";
+import {
+  billing as defaultBilling,
+  billingOverview as defaultOverview,
+  billingSummary as defaultSummary,
+  organizationBilling as defaultOrganizationBilling,
+} from "../src/modules/billing/composition";
 
 // Subscriptions phase 3a: Stripe checkout, the Stripe portal, staff price creation and the webhook.
 
@@ -44,6 +51,7 @@ export const createBillingController = (
   service: Billing = defaultBilling,
   summarize: (member: BillingMember) => Promise<BillingSummary> = defaultSummary,
   overview: (staff: PlanStaff) => Promise<BillingOverview> = defaultOverview,
+  organizationBilling: (staff: PlanStaff, organizationId: unknown) => Promise<OrganizationBillingDetail> = defaultOrganizationBilling,
 ) => {
   const handle = (run: (req: AuthRequest) => Promise<unknown>) => async (req: AuthRequest, res: Response) => {
     try {
@@ -78,6 +86,19 @@ export const createBillingController = (
         }
         console.error("Billing overview error:", error instanceof Error ? error.name : "unknown");
         res.status(500).json({ success: false, code: "BILLING_OVERVIEW_ERROR", message: "Request failed" });
+      }
+    },
+    /** Phase 5c: one organization's Usage and billing tab. Staff only; recorded on the staff side. */
+    async organization(req: AuthRequest, res: Response) {
+      try {
+        res.status(200).json({ success: true, data: await organizationBilling(staffFrom(req), req.params.organizationId) });
+      } catch (error) {
+        if (error instanceof BillingError || error instanceof UsageMeteringError) {
+          res.status(error.status).json({ success: false, code: error.code, message: error.message });
+          return;
+        }
+        console.error("Organization billing error:", error instanceof Error ? error.name : "unknown");
+        res.status(500).json({ success: false, code: "ORGANIZATION_BILLING_ERROR", message: "Request failed" });
       }
     },
     checkout: handle((req) => service.checkout(memberFrom(req), body(req))),

@@ -1253,8 +1253,10 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    admin app's Billing page): organizations by plan, MRR and ARR at list price, this month's plan
    changes and the organizations in their grace period. Phase 5b: the staff organizations list
    shows each organization's billing status (renewal, end or grace date) and proposals, AI credits
-   and seats against its limits, filtered by plan, billing status and near or over a limit. Not built: credit packs and extra seats (3c,
-   need D1), Stripe Tax (D8), the rest of phase 5 (organization billing tab, member usage, alerts,
+   and seats against its limits, filtered by plan, billing status and near or over a limit. Phase 5c: each organization's Usage
+   and billing tab (six months of usage by month, feature and member, this month's AI cost against
+   its list price, the Stripe customer and latest invoices), one audited staff read. Not built: credit packs and extra seats (3c,
+   need D1), Stripe Tax (D8), the rest of phase 5 (member usage, alerts,
    platform AI cost, staff grace or trial extensions).
    Phases 2a–4c are on production since 2026-12-21 (see "Release 2026-12-21"); 4d and the
    admin screens (phase 5) are in review.

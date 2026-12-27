@@ -120,6 +120,18 @@ export const createStripeGateway = (config: StripeConfig, client?: Stripe): Bill
       const created = open.data.map((invoice) => invoice.created).filter((value) => typeof value === "number");
       return created.length > 0 ? Math.min(...created) : null;
     },
+    async listInvoices(customerId, limit) {
+      const page = await stripe.invoices.list({ customer: customerId, limit: Math.min(Math.max(limit, 1), 100) });
+      return page.data.flatMap((invoice) => typeof invoice.id === "string" ? [{
+        id: invoice.id,
+        number: invoice.number ?? null,
+        status: invoice.status ?? "unknown",
+        totalCents: invoice.total ?? 0,
+        amountPaidCents: invoice.amount_paid ?? 0,
+        currency: invoice.currency,
+        created: invoice.created,
+      }] : []);
+    },
     verifyEvent(rawBody, signature) {
       if (!signature) throw new BillingError("WEBHOOK_SIGNATURE_INVALID", "Missing Stripe signature.", 400);
       let event: Stripe.Event;

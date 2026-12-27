@@ -39,6 +39,7 @@ export default tseslint.config(
       "routes/stripeWebhookRoute.ts",
       "routes/adminPlanCatalogRoute.ts",
       "routes/adminOrganizationUsageRoute.ts",
+      "routes/adminOrganizationBillingRoute.ts",
       "controller/adminOrganizationContentController.ts",
       "routes/adminOrganizationContentRoute.ts",
       "controller/adminOrganizationMembersController.ts",
