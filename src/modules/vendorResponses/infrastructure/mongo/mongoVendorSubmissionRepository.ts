@@ -318,7 +318,7 @@ const projectLatest = async (input: {
         ? { $addToSet: { trackingIds: input.trackingId } }
         : {}),
     },
-    { new: true },
+    { returnDocument: "after" },
   ).lean<any>();
   const current = updated ?? (await VendorSubmission.findById(input.submission._id).lean<any>());
   if (!current) throw new Error("Vendor submission disappeared during projection");
@@ -537,7 +537,7 @@ export const mongoVendorSubmissionRepository: VendorSubmissionRepository & {
               ...(input.trackingId ? { emailTrackingId: input.trackingId } : {}),
             },
           },
-          { upsert: true, new: true, setDefaultsOnInsert: true },
+          { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
         )
       ).toObject();
     }
