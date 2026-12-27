@@ -69,7 +69,7 @@ export const mongoSupportGrantRepository: SupportGrantRepository = {
     const updated = await SupportAccessGrant.findOneAndUpdate(
       { _id: oid(grantId), organizationId: oid(organizationId), revokedAt: null },
       { $set: { revokedAt: now, revokedBy: oid(revokedBy) } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<Record<string, unknown>>();
     if (updated) return { grant: grantRecord(updated), changed: true };
     const existing = await SupportAccessGrant.findOne({ _id: oid(grantId), organizationId: oid(organizationId) }).lean<Record<string, unknown>>();

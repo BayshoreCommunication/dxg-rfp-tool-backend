@@ -38,7 +38,7 @@ export const mongoOtpRepository: OtpRepository = {
     const record = await Otp.findOneAndUpdate(
       { _id: id, verified: false, attempts: { $lt: maxAttempts } },
       { $inc: { attempts: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     ).select("attempts").lean();
     if (!record) return maxAttempts;
     if (record.attempts >= maxAttempts) await Otp.deleteOne({ _id: id });

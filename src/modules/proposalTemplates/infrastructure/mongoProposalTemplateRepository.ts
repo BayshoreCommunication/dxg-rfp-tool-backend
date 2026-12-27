@@ -118,7 +118,7 @@ export const mongoProposalTemplateRepository: ProposalTemplateRepository = {
     const template = await ProposalTemplate.findOneAndUpdate(
       { _id: templateId, organizationId, archived: false },
       { $set: changes },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<TemplateDocument | null>();
     return template ? toRecord(template) : null;
   },
@@ -134,7 +134,7 @@ export const mongoProposalTemplateRepository: ProposalTemplateRepository = {
         $or: [{ scope: "personal", ownerUserId: publishedBy }, { scope: "organization", publishedAt: null }],
       },
       { $set: { scope: "organization", publishedAt: at, publishedBy } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<TemplateDocument | null>();
     return template ? toRecord(template) : null;
   },
@@ -143,7 +143,7 @@ export const mongoProposalTemplateRepository: ProposalTemplateRepository = {
     const template = await ProposalTemplate.findOneAndUpdate(
       { _id: templateId, organizationId, scope: "organization", publishedAt: { $ne: null } },
       { $set: { publishedAt: null, publishedBy: null } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<TemplateDocument | null>();
     return template ? toRecord(template) : null;
   },
@@ -153,7 +153,7 @@ export const mongoProposalTemplateRepository: ProposalTemplateRepository = {
     const template = await ProposalTemplate.findOneAndUpdate(
       { _id: templateId, organizationId, archived: !archived },
       { $set: archived ? { archived: true, archivedAt: at, publishedAt: null, publishedBy: null } : { archived: false, archivedAt: null } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<TemplateDocument | null>();
     return template ? toRecord(template) : null;
   },

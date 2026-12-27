@@ -84,7 +84,7 @@ export const mongoInvitationRepository: InvitationRepository = {
 
   async list(organizationId, filter) {
     // A pending row past its expiry reads as expired, so "expired" also looks at pending rows.
-    const status = filter.status === "expired" ? { $in: ["pending", "expired"] } : filter.status;
+    const status = filter.status === "expired" ? { $in: ["pending" as const, "expired" as const] } : filter.status;
     const docs = await Invitation.find({ organizationId, ...(status ? { status } : {}) })
       .sort({ createdAt: -1 })
       .limit(LIST_LIMIT)
@@ -125,7 +125,7 @@ export const mongoInvitationRepository: InvitationRepository = {
         {
           _id: id,
           organizationId,
-          status: { $in: ["pending", "expired"] },
+          status: { $in: ["pending" as const, "expired" as const] },
           // The cooldown is checked in the write, so two quick resends can't both send.
           $expr: { $lte: [{ $ifNull: ["$emailQueuedAt", "$createdAt"] }, input.queuedBefore] },
         },
@@ -143,7 +143,7 @@ export const mongoInvitationRepository: InvitationRepository = {
             updatedAt: input.now,
           },
         }],
-        { new: true },
+        { returnDocument: "after", updatePipeline: true },
       ).lean<InvitationDocument>();
       return doc ? toInvitationRecord(doc) : null;
     } catch (error) {
@@ -158,7 +158,7 @@ export const mongoInvitationRepository: InvitationRepository = {
     const doc = await Invitation.findOneAndUpdate(
       { _id: id, organizationId, status: "pending" },
       { $set: { status: "revoked", revokedAt: input.now, revokedBy: input.by } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<InvitationDocument>();
     return doc ? toInvitationRecord(doc) : null;
   },
@@ -194,7 +194,7 @@ export const mongoInvitationRepository: InvitationRepository = {
           },
         },
       }],
-      { new: true },
+      { returnDocument: "after", updatePipeline: true },
     ).lean<InvitationDocument>();
     return doc ? toInvitationRecord(doc) : null;
   },

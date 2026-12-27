@@ -22,10 +22,10 @@ const actingUser = (ownerUserId: string) => ({ organizationId: currentTenant().o
 const VENDOR_RESPONSE_SELECT =
   "_id proposalId proposalOwnerId proposalTitle vendorName submittedBy email message documents isRead createdAt updatedAt submissionId currentVersionId currentVersionNumber versionReason versionReceivedAt manifestChecksum";
 
-type TimelineResponse = { submissionId?: unknown };
+type TimelineResponse = { submissionId?: mongoose.Types.ObjectId | null };
 type TimelineSubmission = {
-  _id: unknown;
-  organizationId: unknown;
+  _id: mongoose.Types.ObjectId;
+  organizationId: mongoose.Types.ObjectId;
   status: "active" | "withdrawn" | "archived";
   currentVersionId?: unknown;
   currentVersionNumber?: number;
@@ -124,7 +124,7 @@ const structuredSummary = (version?: SummaryVersion): StructuredResponseSummary 
 const withCurrentVersionSummary = async <T extends ResponseSummaryRecord>(responses: T[]) => {
   const currentIds = responses
     .map((response) => response.currentVersionId)
-    .filter(Boolean);
+    .filter((id): id is mongoose.Types.ObjectId => Boolean(id));
   if (currentIds.length === 0) {
     return responses.map((response) => ({
       ...response,
@@ -294,7 +294,7 @@ export const mongoVendorResponseReadRepository: VendorResponseReadRepository = {
     const response = await VendorResponse.findOneAndUpdate(
       { $and: [{ _id: responseId }, await responseScope(ownerUserId)] },
       { isRead: true },
-      { new: true },
+      { returnDocument: "after" },
     )
       .select(VENDOR_RESPONSE_SELECT)
       .lean();

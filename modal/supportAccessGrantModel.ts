@@ -34,12 +34,11 @@ const supportAccessGrantSchema = new Schema<ISupportAccessGrant>(
 );
 
 // The 30-day ceiling holds whatever the caller computed.
-supportAccessGrantSchema.pre("validate", function capExpiry(next) {
+supportAccessGrantSchema.pre("validate", function capExpiry() {
   const start = (this.createdAt ?? new Date()).getTime();
   if (this.expiresAt && this.expiresAt.getTime() > start + SUPPORT_GRANT_MAX_DAYS * DAY_MS + 60_000) {
-    return next(new Error(`A support access grant can last at most ${SUPPORT_GRANT_MAX_DAYS} days`));
+    throw new Error(`A support access grant can last at most ${SUPPORT_GRANT_MAX_DAYS} days`);
   }
-  next();
 });
 
 supportAccessGrantSchema.index({ organizationId: 1, createdAt: -1 });

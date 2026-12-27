@@ -61,7 +61,7 @@ export const mongoAdminClientRepository: AdminClientRepository = {
     const user = await User.findOneAndUpdate(
       { _id: id, ...tenantFilter() },
       { $set: { isBlocked } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).select("role isBlocked").lean();
     if (!user) throw new Error("Admin client disappeared during update");
     return { id: String(user._id), role: user.role, isBlocked: user.isBlocked };
