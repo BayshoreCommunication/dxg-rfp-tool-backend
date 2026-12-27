@@ -1,6 +1,6 @@
 # RFPilot AI — Project State & Handoff
 
-**Last updated:** 2026-12-07 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run (the production-copy rehearsal has to be repeated with the merged fix, #84), company single sign-on is untested on production, and ORG-503 is open (#95). Production was last released on 2026-12-07 (`22ae53a`); see "Releases 2026-12-01 → 2026-12-07". See "Organization accounts", "After the release" and "Before launch" below.
+**Last updated:** 2026-12-21 · **Branch:** `main` (`ai-agent` is merged) · **Status:** audit roadmap M1–M6 complete; governed proposal creation, Platform Assistant, structured vendor responses (v9) and the in-app helpdesk shipped; Organization Accounts milestones M1–M3 (tenancy, people, sign-in/SSO/2FA) merged; M4 and M5 are merged to `main` (2026-11-11); in the launch gate the rehearsal (local only), cutover runbook and launch metrics are merged, the docs ticket (ORG-504) is merged and the pen test (ORG-503) is open. The backend was released to production on 2026-11-11 (PR #131) and again on 2026-11-12 (PR #134, `744e81d`: helpdesk across organizations); four dashboard fixes shipped on 2026-11-12, including the wording change that makes "Proposal" the user-facing noun. Signed-in checks on production passed on 11, 12 and 16 Nov. The tenancy cutover has not been run (the production-copy rehearsal has to be repeated with the merged fix, #84), company single sign-on is untested on production, and ORG-503 is open (#95). Production was last released on 2026-12-21 (`74b77db`: subscriptions phases 2a–4c and mongoose 9); see "Release 2026-12-21" and "Releases 2026-12-01 → 2026-12-07". See "Organization accounts", "After the release" and "Before launch" below.
 
 This is the single document to read before picking the project up. It records
 what exists, why it is built the way it is, what is deliberately not done, and
@@ -667,6 +667,31 @@ deploys from `main` on Vercel at every merge.
 on three proposals, from owner-only checks in the context-run and candidate modules. #177 moves
 them to the RFP access policy; not yet released.
 
+### Release 2026-12-21: subscriptions 2a–4c and mongoose 9
+
+Backend `production` is at `74b77db` (2026-12-21), equal to `main` when written. The API runs
+`sha-74b77db`.
+
+- Merged to `main` in stack order: #188 (the F5b/L5 block tests used a fixed clock and went red on
+  2026-12-20), then subscriptions #180 (2a plan catalog, migration 068), #181 (2b plan editor, 069),
+  #182 (2c plan limits, 070; every new switch starts report only), #183 (3a Stripe billing, test
+  mode, 071), #184 (3b grace period, 072), #185 (4a `GET /api/organization/billing`), #186 (4b
+  `GET /api/organization/usage`), #189 (4c per-meter `enforced`).
+- The first release (`875ce6c`) stopped at the Trivy gate, before push or migrations: mongodb
+  6.20.0 CRITICAL (SRV validation can redirect traffic; production reaches Atlas over SRV) and
+  HIGH (pool reuse disclosure), fixed only in driver 7.8; unzipper 0.10.14 HIGH (Zip Slip).
+  #194 moved mongoose to 9.13.6 (driver 7.9.1) and pinned unzipper 0.12.5 under exceljs. Mongoose
+  9 changes handled there: pre hooks no longer get `next`, model-level update pipelines need
+  `updatePipeline: true` (7 sites, which would otherwise throw on every call), `returnDocument`
+  replaces `new`. tenant-isolation-reviewer: no findings.
+- `77c4676` deployed with migrations 068–072 and passed the smoke checks; `74b77db` added #189.
+- Dashboard (Vercel, on merge): #120 Plan & billing, #121 Usage, #122 limit states.
+- Owed: grant `rfpilot_catalog_editor` to the API's database role (needed once the admin catalog
+  editor is live; not checked); Stripe test keys in the production environment if 3a is to run
+  there (not checked); a signed-in check of Plan & billing, Usage and the limit banners.
+- Still open: backend #190 (4d Owner emails, migration 073), #191–#193, #195–#197, #187; admin
+  #26–#34 (plan editor, switches and billing screens).
+
 ### After the release: fixes and production checks (2026-11-12 → 2026-11-16)
 
 **Shipped on 2026-11-12**
@@ -1229,6 +1254,8 @@ Fixtures shaped by hand will not catch that — shape them the way the form save
    changes and the organizations in their grace period. Not built: credit packs and extra seats (3c,
    need D1), Stripe Tax (D8), the rest of phase 5 (organization billing tab, member usage, alerts,
    platform AI cost, staff grace or trial extensions).
+   Phases 2a–4c are on production since 2026-12-21 (see "Release 2026-12-21"); 4d and the
+   admin screens (phase 5) are in review.
 
 ---
 
