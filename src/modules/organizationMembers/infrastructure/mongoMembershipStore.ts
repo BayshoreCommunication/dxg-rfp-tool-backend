@@ -12,10 +12,10 @@ import type { MemberRecord, MembershipStore, RfpReassignmentStore } from "../dom
 const RFP_OWNER_ROLES = ["owner", "organization_admin", "team_manager", "planner"];
 
 type MembershipRow = {
-  _id: unknown; userId: unknown; roles?: string[]; status: MemberStatus; version?: number;
+  _id: mongoose.Types.ObjectId; userId: mongoose.Types.ObjectId; roles?: string[]; status: MemberStatus; version?: number;
   lastSignedInAt?: Date | null; createdAt?: Date | null;
 };
-type UserRow = { _id: unknown; name?: string; email?: string };
+type UserRow = { _id: mongoose.Types.ObjectId; name?: string; email?: string };
 
 const objectId = (value: string) => new mongoose.Types.ObjectId(value);
 const isObjectId = (value: string) => /^[a-f0-9]{24}$/i.test(value);
@@ -61,7 +61,7 @@ const updateVersioned = (
   OrganizationMembership.findOneAndUpdate(
     { organizationId: objectId(input.organizationId), userId: objectId(input.userId), version: input.expectedVersion, ...extra },
     { ...update, $inc: { version: 1 } },
-    { new: true, runValidators: true, session },
+    { returnDocument: "after", runValidators: true, session },
   ).select(MEMBER_FIELDS).lean<MembershipRow | null>();
 
 export const mongoMembershipStore: MembershipStore = {
@@ -240,7 +240,7 @@ export const mongoRfpReassignmentStore: RfpReassignmentStore = {
           ...(input.rfpIds ? { _id: { $in: input.rfpIds.map(objectId) } } : {}),
         };
         // tenant-scoped: filter carries organizationId (built above)
-        const owned = await Proposal.find(filter).select("_id").session(session).lean<{ _id: unknown }[]>();
+        const owned = await Proposal.find(filter).select("_id").session(session).lean<{ _id: mongoose.Types.ObjectId }[]>();
         if (input.rfpIds && owned.length !== input.rfpIds.length) throw new NotOwned(input.rfpIds.length - owned.length);
         const ids = owned.map((p) => p._id);
         // tenant-scoped: filter is built from organizationId above

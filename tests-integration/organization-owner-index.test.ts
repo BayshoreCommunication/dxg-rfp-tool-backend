@@ -2,11 +2,11 @@ import { TEST_MONGODB_URL, TEST_MONGODB_DB_NAME } from './env';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import mongoose from 'mongoose';
-import OrganizationMembership from '../modal/organizationMembershipModel';
+import OrganizationMembership, { type IOrganizationMembership, type OrganizationRole } from '../modal/organizationMembershipModel';
 
 const organizationId = new mongoose.Types.ObjectId();
 const otherOrganizationId = new mongoose.Types.ObjectId();
-const member = (orgId: mongoose.Types.ObjectId, roles: string[], status = 'active') =>
+const member = (orgId: mongoose.Types.ObjectId, roles: OrganizationRole[], status: IOrganizationMembership['status'] = 'active') =>
   OrganizationMembership.create({ organizationId: orgId, userId: new mongoose.Types.ObjectId(), roles, status });
 
 before(async () => {
