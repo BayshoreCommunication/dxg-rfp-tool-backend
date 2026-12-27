@@ -26,7 +26,7 @@ const LOOKUPS_AT_ONCE = 10;
 export const createMongoStaffTeamDirectory = (members: Pick<StaffMemberDirectory, "member">): StaffTeamDirectory => ({
   async team(organizationId, teamId) {
     const organization = oid(organizationId);
-    const team = await Team.findOne({ organizationId: organization, _id: oid(teamId) }).select("name archived archivedAt createdAt").lean<Row>();
+    const team = await Team.findOne({ organizationId: organization, _id: oid(teamId) }).select("name archived archivedAt createdAt").lean<Row & { _id: mongoose.Types.ObjectId }>();
     if (!team) return null;
     const [rows, memberCount, managerRows] = await Promise.all([
       TeamMembership.find({ organizationId: organization, teamId: team._id }).select("userId isManager")

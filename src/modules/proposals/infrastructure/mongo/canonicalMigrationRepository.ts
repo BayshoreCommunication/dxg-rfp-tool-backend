@@ -67,7 +67,8 @@ const defaultDependencies: CanonicalMigrationDependencies = {
   async insertSnapshotIfAbsent({ runId, organizationId, proposal, candidate }) {
     const result = await ProposalCanonicalSnapshot.updateOne(
       {
-        legacyProposalId: proposal._id,
+        // Mongo hands back an ObjectId here; the port types it loosely for test doubles.
+        legacyProposalId: proposal._id as mongoose.Types.ObjectId,
         legacyHash: candidate.legacyHash,
         migrationRelease: candidate.migrationRelease,
       },

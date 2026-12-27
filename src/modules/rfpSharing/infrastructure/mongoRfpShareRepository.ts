@@ -21,7 +21,7 @@ export const mongoRfpShareRepository: ShareRepository = {
     const previous = await RfpShare.findOneAndUpdate(
       { organizationId, proposalId, userId },
       { $set: { permission, grantedBy } },
-      { upsert: true, new: false },
+      { upsert: true, returnDocument: "before" },
     ).select("permission").lean();
     return (previous?.permission as SharePermission | undefined) ?? null;
   },

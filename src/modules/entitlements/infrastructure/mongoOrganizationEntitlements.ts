@@ -92,7 +92,7 @@ export const claimProposalSlot = async (
         proposalPeriod: { key: { $literal: period }, count: { $add: [periodCount(period), 1] } },
       },
     }],
-    { session, new: true, timestamps: false },
+    { session, returnDocument: "after", timestamps: false, updatePipeline: true },
   ).select(PLAN_FIELDS).lean<OrganizationPlanState | null>();
   if (claimed) {
     if (isPlanExempt(claimed)) return null;

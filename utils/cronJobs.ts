@@ -1,5 +1,6 @@
 import { createNotification } from "./notificationService";
 import Proposal from "../modal/proposalsModel";
+import type { IProposal } from "../modal/proposalsModel";
 import Settings from "../modal/settingsModel";
 import { proposalLifecycle } from "../src/modules/proposalLifecycle/composition";
 import { blockedOrganizationIds } from "../src/modules/organizationBlock/organizationBlockGate";
@@ -9,6 +10,9 @@ import { blockedOrganizationIds } from "../src/modules/organizationBlock/organiz
    swept, reminded or emailed while the block lasts; each job treats it like any other on its
    first run after a reactivation. A failed read of the blocked set fails that run (caught and
    logged like any other error of the job), so nothing destructive is done on a guess. */
+
+// mongoose.Types.ObjectId, named through the model this file already imports (no new import).
+type ProposalObjectId = NonNullable<IProposal["organizationId"]>;
 
 const parseExpiryDays = (expirySetting?: string): number | null => {
   if (!expirySetting || typeof expirySetting !== "string") return null;
@@ -109,7 +113,7 @@ export const purgeArchivedProposals = async () => {
     const { purgeProposalArtifacts, finishStrandedProposalPurges } = await import("../src/modules/dataFoundation/purgeProposalArtifacts");
     const candidates = (await Proposal.find({ isArchived: true, archivedAt: { $lte: thirtyDaysAgo } })
       .select("_id organizationId")
-      .lean<{ _id: unknown; organizationId?: unknown }[]>())
+      .lean<{ _id: ProposalObjectId; organizationId?: ProposalObjectId }[]>())
       .filter((doc) => !blocked.has(String(doc.organizationId ?? "")));
     if (candidates.length) {
       // Marked BEFORE anything is removed, and never unmarked: the first purge step cannot be
@@ -120,7 +124,7 @@ export const purgeArchivedProposals = async () => {
       await Proposal.updateMany({ ...stillArchived, purgeStarted: { $ne: true } }, { $set: { purgeStarted: true, purgeStartedAt: new Date() } }, { timestamps: false });
       const doomed = await Proposal.find({ ...stillArchived, purgeStarted: true })
         .select("_id organizationId")
-        .lean<{ _id: unknown; organizationId?: unknown }[]>();
+        .lean<{ _id: ProposalObjectId; organizationId?: ProposalObjectId }[]>();
       // Propagate to private storage and Postgres source rows BEFORE the Mongo
       // delete. Done the other way round, a crash between the two steps strands
       // document bytes with nothing left to identify them; this order leaves the

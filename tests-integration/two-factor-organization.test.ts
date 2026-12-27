@@ -11,7 +11,7 @@ import mongoose from 'mongoose';
 import Redis from 'ioredis';
 import app from '../server';
 import Organization from '../modal/organizationModel';
-import OrganizationMembership from '../modal/organizationMembershipModel';
+import OrganizationMembership, { type OrganizationRole } from '../modal/organizationMembershipModel';
 import RefreshSession from '../modal/refreshSessionModel';
 import SecurityAuditEvent from '../modal/securityAuditEventModel';
 import TwoFactorChallenge from '../modal/twoFactorChallengeModel';
@@ -53,7 +53,7 @@ const members: Record<string, Member> = {};
 const login = (m: Member) => call('POST', '/api/auth/login', { email: m.email, password: PASSWORD });
 
 const createOrg = async (name: string) => String((await Organization.create({ name, slug: `intg-2fa-org-${name}-${tag}` }))._id);
-const createMember = async (organizationId: string, who: string, role: string): Promise<Member> => {
+const createMember = async (organizationId: string, who: string, role: OrganizationRole): Promise<Member> => {
   const user = await User.create({ name: who, email: `twofa-org-${who}-${tag}@example.com`, password: PASSWORD, role: 'customer', organizationId });
   await OrganizationMembership.create({ organizationId, userId: user._id, roles: [role], status: 'active' });
   return { email: user.email, userId: String(user._id), organizationId };

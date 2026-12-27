@@ -1,5 +1,5 @@
 import UserTwoFactor from "../../../../../modal/userTwoFactorModel";
-import TwoFactorChallenge from "../../../../../modal/twoFactorChallengeModel";
+import TwoFactorChallenge, { type ITwoFactorChallenge } from "../../../../../modal/twoFactorChallengeModel";
 import type {
   TwoFactorChallengeRecord,
   TwoFactorChallengeRepository,
@@ -104,6 +104,7 @@ export const mongoTwoFactorRepository: TwoFactorRepository = {
           failedAttempts: 0,
         },
       }],
+      { updatePipeline: true },
     );
   },
   async replaceRecoveryCodes(input) {
@@ -125,7 +126,9 @@ export const mongoTwoFactorChallengeRepository: TwoFactorChallengeRepository = {
       userId: input.userId,
       organizationId: input.organizationId,
       purpose: input.purpose,
-      method: input.method,
+      // company_sso never gets here: decideSecondFactor answers "none" for it, and the schema
+      // enum would refuse it anyway.
+      method: input.method as ITwoFactorChallenge["method"],
       attempts: 0,
       expiresAt: input.expiresAt,
     });
@@ -134,7 +137,7 @@ export const mongoTwoFactorChallengeRepository: TwoFactorChallengeRepository = {
     const row = await TwoFactorChallenge.findOneAndUpdate(
       { tokenHash: input.tokenHash, consumedAt: null, expiresAt: { $gt: input.now }, attempts: { $lt: input.maxAttempts } },
       { $inc: { attempts: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<{ userId: unknown; organizationId: unknown; purpose: "verify" | "enrol"; method: "password" | "sso"; attempts: number } | null>();
     if (!row) return null;
     const record: TwoFactorChallengeRecord = {
