@@ -15,7 +15,7 @@ export interface SMSResponse {
  */
 function formatPhoneNumber(num: string): string {
   // Remove spaces, dashes, and other characters
-  let cleaned = num.replace(/[\s\-\(\)]/g, "");
+  let cleaned = num.replace(/[\s\-()]/g, "");
 
   // Add country code if not present
   if (!cleaned.startsWith("880")) {
@@ -63,7 +63,7 @@ export async function sendSMS(
     const responseText = await response.text();
 
     // Try to parse as JSON first
-    let responseData: any;
+    let responseData: string | SmsApiResponse | null;
     try {
       responseData = JSON.parse(responseText);
     } catch {
@@ -97,7 +97,7 @@ export async function sendSMS(
       }
     } else if (typeof responseData === "object") {
       // Response is already an object
-      if (responseData.status === "success" || responseData.code === 202) {
+      if (responseData?.status === "success" || responseData?.code === 202) {
         return {
           success: true,
           code: 202,
@@ -106,7 +106,7 @@ export async function sendSMS(
         };
       } else {
         // Error response
-        const errorCode = responseData.code || responseData.error_code;
+        const errorCode = responseData?.code || responseData?.error_code;
         const errorMessage = getErrorMessage(errorCode);
 
         return {
@@ -150,7 +150,7 @@ export async function sendBulkSMS(
     // Format: number1|message1,number2|message2,...
     const formattedMessages = messages
       .map((msg) => {
-        let cleaned = msg.number.replace(/[\s\-\(\)]/g, "");
+        let cleaned = msg.number.replace(/[\s\-()]/g, "");
         if (!cleaned.startsWith("880")) {
           if (cleaned.startsWith("0")) {
             cleaned = cleaned.substring(1);
@@ -169,7 +169,7 @@ export async function sendBulkSMS(
     const response = await fetch(apiUrl);
     const responseText = await response.text();
 
-    let responseData: any;
+    let responseData: string | SmsApiResponse | null;
     try {
       responseData = JSON.parse(responseText);
     } catch {
@@ -178,7 +178,7 @@ export async function sendBulkSMS(
 
     if (
       typeof responseData === "object" &&
-      (responseData.status === "success" || responseData.code === 202)
+      (responseData?.status === "success" || responseData?.code === 202)
     ) {
       return {
         success: true,
@@ -207,6 +207,9 @@ export async function sendBulkSMS(
 /**
  * Get error message from error code
  */
+// The JSON shape the SMS gateway answers with.
+type SmsApiResponse = { status?: string; code?: number; error_code?: number; message?: string };
+
 function getErrorMessage(code?: number): string {
   const errorMessages: Record<number, string> = {
     1001: "Invalid Number",

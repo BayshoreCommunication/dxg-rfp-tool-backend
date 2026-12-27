@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 /* ORG-306: someone who signs up with an email on an organization's verified domain asks to
    join it instead of creating a separate organization. Approving (by an Owner or Admin, or

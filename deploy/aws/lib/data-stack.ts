@@ -7,9 +7,9 @@ import * as kms from "aws-cdk-lib/aws-kms";
 import * as rds from "aws-cdk-lib/aws-rds";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
-import { Construct } from "constructs";
-import { EnvironmentConfig } from "./config";
-import { NetworkStack } from "./network-stack";
+import type { Construct } from "constructs";
+import type { EnvironmentConfig } from "./config";
+import type { NetworkStack } from "./network-stack";
 
 /* Stateful resources: RDS PostgreSQL 16 (pgvector lives here), ElastiCache
  * Redis (transport only — deliberately no snapshots), the two S3 buckets

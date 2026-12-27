@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 import { PUBLIC_GRANT_PURPOSES, type PublicGrantPurpose } from "../src/modules/publicAccess/domain/publicGrant";
 export { PUBLIC_GRANT_PURPOSES, type PublicGrantPurpose } from "../src/modules/publicAccess/domain/publicGrant";

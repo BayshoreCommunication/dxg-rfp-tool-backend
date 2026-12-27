@@ -12,10 +12,10 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { NagSuppressions } from 'cdk-nag';
-import { Construct } from 'constructs';
-import { EnvironmentConfig } from './config';
-import { DataStack } from './data-stack';
-import { NetworkStack } from './network-stack';
+import type { Construct } from 'constructs';
+import type { EnvironmentConfig } from './config';
+import type { DataStack } from './data-stack';
+import type { NetworkStack } from './network-stack';
 
 /* ECS cluster and the API / cron / worker / dispatcher / clamav services,
  * ALB + WAF, the one-off migration task definition, and the CDN in front of

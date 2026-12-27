@@ -4,7 +4,7 @@
 // in MongoDB as publishing says. Uses its own plan keys: the seeded plans stay as other suites expect.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import mongoose from "mongoose";
+import type mongoose from "mongoose";
 import { Pool } from "pg";
 import { closePostgres, postgresPool } from "../config/postgres";
 import Organization from "../modal/organizationModel";

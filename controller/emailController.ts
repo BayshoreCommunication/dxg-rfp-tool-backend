@@ -1,7 +1,7 @@
 import { respondIfProposalAccessDenied } from "../src/modules/identity/application/proposalAccess";
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import { AuthRequest } from "../middleware/auth";
+import type { AuthRequest } from "../middleware/auth";
 import {
   deleteOwnedEmailCampaignById,
   deleteOwnedEmailCampaignsByProposal,
@@ -13,109 +13,14 @@ import {
   trackVendorResponseClick,
 } from "../src/modules/email/composition";
 
-const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
-
-const toSlug = (value: string): string =>
-  value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
 const firstUrlFromEnv = (value: string): string =>
   value
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean)[0] || value.trim();
 
-const getApiBaseUrl = (): string =>
-  firstUrlFromEnv(process.env.BACKEND_URL || process.env.API_URL || "http://localhost:5000").replace(/\/+$/, "");
-
 const getFrontendBaseUrl = (): string =>
   firstUrlFromEnv(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
-
-const buildProposalPublicUrl = (proposalSlug: string): string =>
-  `${getFrontendBaseUrl()}/proposal-view/${proposalSlug}?source=email`;
-
-const buildVendorResponseUrl = (proposalSlug: string): string =>
-  `${getFrontendBaseUrl()}/vendor-response/${proposalSlug}?source=email`;
-
-const buildVendorResponseTrackingClickUrl = (
-  trackingId: string,
-  redirectUrl: string,
-): string =>
-  `${getApiBaseUrl()}/api/emails/vendor-click/${trackingId}?redirect=${encodeURIComponent(redirectUrl)}`;
-
-const buildTrackingOpenUrl = (trackingId: string): string =>
-  `${getApiBaseUrl()}/api/emails/open/${trackingId}`;
-
-const buildTrackingClickUrl = (
-  trackingId: string,
-  redirectUrl: string,
-): string =>
-  `${getApiBaseUrl()}/api/emails/click/${trackingId}?redirect=${encodeURIComponent(
-    redirectUrl,
-  )}`;
-
-const escapeHtml = (value: string): string =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
-const cleanEmailMessage = (message: string): string =>
-  message
-    .split("\n")
-    .filter((line) => !/proposal link\s*:/i.test(line))
-    .join("\n")
-    .trim();
-
-const buildProposalEmailHtml = (params: {
-  title: string;
-  message: string;
-  proposalUrl: string;
-  trackingOpenUrl: string;
-  trackingClickUrl: string;
-  proposalReference: string;
-  vendorResponseTrackingClickUrl: string;
-}): string => `
-  <div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;padding:24px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
-    <p style="margin:0 0 8px;color:#0f172a;font-size:14px;">You have received a proposal from RFPilot.</p>
-    <h2 style="margin:0 0 8px;color:#0f172a;font-size:22px;">${escapeHtml(params.title)}</h2>
-    <p style="margin:0 0 14px;color:#64748b;font-size:12px;">Reference: ${escapeHtml(params.proposalReference)}</p>
-    <div style="margin:0 0 20px;color:#334155;font-size:14px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(params.message)}</div>
-    <div style="margin:0 0 18px;padding:14px;border-radius:10px;background:#ffffff;border:1px solid #dbeafe;">
-      <p style="margin:0 0 4px;color:#0f172a;font-size:13px;font-weight:700;">Proposal Preview</p>
-      <p style="margin:0;color:#475569;font-size:12px;">${escapeHtml(params.title)}</p>
-    </div>
-    <a href="${params.trackingClickUrl}" style="display:inline-block;background:#06b6d4;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700;">
-      View Proposal
-    </a>
-    <div style="margin:24px 0 0;padding-top:20px;border-top:1px solid #e2e8f0;">
-      <p style="margin:0 0 10px;color:#334155;font-size:13px;font-weight:600;">Ready to respond to this proposal?</p>
-      <a href="${params.vendorResponseTrackingClickUrl}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700;">
-        Submit Your Proposal
-      </a>
-    </div>
-    <p style="margin:16px 0 0;color:#64748b;font-size:12px;">
-      If the button does not work, copy this link:
-      <a href="${params.proposalUrl}" style="color:#0284c7;text-decoration:underline;">${params.proposalUrl}</a>
-    </p>
-    <img src="${params.trackingOpenUrl}" alt="" width="1" height="1" style="display:block;opacity:0;" />
-  </div>
-`;
-
-const cleanEmailList = (emails: unknown): string[] => {
-  if (!Array.isArray(emails)) return [];
-
-  const normalized = emails
-    .map((item) => (typeof item === "string" ? item.trim().toLowerCase() : ""))
-    .filter((email) => EMAIL_REGEX.test(email));
-
-  return [...new Set(normalized)];
-};
 
 export const sendProposalEmailCampaign = async (
   req: AuthRequest,

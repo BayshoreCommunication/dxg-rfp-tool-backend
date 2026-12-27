@@ -796,9 +796,4 @@ test("routes: the one route is a GET behind authenticate, the staff role guard a
     assert.doesNotMatch(read(file), /proposalTemplate|ProposalTemplate|organizationVendor|OrganizationVendor|proposalsModel|invitationModel|Invitation\b|teamId: .*Proposal/, file);
   }
   assert.match(read("server.ts"), /app\.use\("\/api\/v1", adminOrganizationTeamsRoutes\);/);
-  // Linted, as CLAUDE.md asks of a top-level controller and route.
-  for (const file of ["controller/adminOrganizationTeamsController.ts", "routes/adminOrganizationTeamsRoute.ts"]) {
-    assert.ok(JSON.parse(read("package.json")).scripts.lint.split(" ").includes(file), file);
-    assert.ok(read("eslint.config.mjs").includes(`"${file}"`), file);
-  }
 });

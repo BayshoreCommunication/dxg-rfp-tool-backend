@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 import type { DeliveryKind, DeliveryState } from "../src/modules/invitations/domain/ports";
 import { INVITABLE_ROLES, INVITATION_STATUSES, type InvitableRole, type InvitationStatus } from "../src/modules/invitations/domain/invitationRules";
 

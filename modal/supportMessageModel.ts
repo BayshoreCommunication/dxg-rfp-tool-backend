@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 export const SUPPORT_MESSAGE_KINDS = ["message", "internal_note", "system"] as const;
 export const SUPPORT_AUTHOR_ROLES = ["customer", "agent", "system"] as const;

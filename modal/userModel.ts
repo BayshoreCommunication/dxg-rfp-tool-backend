@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 /* A Microsoft or company-OIDC identity linked to this account. `issuer` + `subject` is
    the provider's stable id for the person (Microsoft: tenant id + object id), so a

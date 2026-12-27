@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 // ORG-606: one entry on an organization's shared vendor list (DXG decision Q4). Members pick
 // from it when sending an RFP. It is never reachable through a vendor's submission link.

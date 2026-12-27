@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 /* One row per user with TOTP enrolled or being enrolled (ORG-303). The seed is
    sealed with the secret box (AES-256-GCM, bound to the user id) and recovery

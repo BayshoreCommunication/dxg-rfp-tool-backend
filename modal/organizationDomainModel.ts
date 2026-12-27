@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 /* ORG-305: a domain an organization claims, and the state of proving it. Only a
    verified row counts; Organization.verifiedDomains mirrors the verified set for

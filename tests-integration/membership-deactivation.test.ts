@@ -5,7 +5,7 @@ import { connectMongo, disconnectMongo, randomMongoId } from './setup';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
-import http from 'node:http';
+import type http from 'node:http';
 import express from 'express';
 import mongoose from 'mongoose';
 import Organization from '../modal/organizationModel';
@@ -13,7 +13,8 @@ import OrganizationMembership from '../modal/organizationMembershipModel';
 import RefreshSession from '../modal/refreshSessionModel';
 import SecurityAuditEvent from '../modal/securityAuditEventModel';
 import User from '../modal/userModel';
-import { authenticate, AuthRequest } from '../middleware/auth';
+import type { AuthRequest } from '../middleware/auth';
+import { authenticate } from '../middleware/auth';
 import { authenticationSessions } from '../src/modules/auth/composition';
 import { closePostgres } from '../config/postgres';
 

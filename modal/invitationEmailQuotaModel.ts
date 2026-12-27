@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 // Invitation emails an organization has queued on one UTC day (ORG-203 send cap).
 export interface IInvitationEmailQuota extends Document {

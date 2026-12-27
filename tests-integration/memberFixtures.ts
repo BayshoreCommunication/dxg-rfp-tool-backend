@@ -2,7 +2,7 @@
 // member per role, each with a real refresh session and access token.
 import { randomMongoId } from "./setup";
 import type { AddressInfo } from "node:net";
-import http from "node:http";
+import type http from "node:http";
 import express from "express";
 import mongoose from "mongoose";
 import Organization from "../modal/organizationModel";
@@ -13,7 +13,8 @@ import SecurityAuditEvent from "../modal/securityAuditEventModel";
 import Team from "../modal/teamModel";
 import TeamMembership from "../modal/teamMembershipModel";
 import User from "../modal/userModel";
-import { authenticate, AuthRequest } from "../middleware/auth";
+import type { AuthRequest } from "../middleware/auth";
+import { authenticate } from "../middleware/auth";
 import { authenticationSessions } from "../src/modules/auth/composition";
 import organizationMembersRoutes from "../routes/organizationMembersRoute";
 

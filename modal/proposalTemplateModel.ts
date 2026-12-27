@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 // ORG-604: a reusable snapshot of an RFP's content and presentation layout (DXG decision Q4).
 // `content` is customer content: it holds only the sections src/modules/proposals/domain/templateSnapshot.ts lets through (no

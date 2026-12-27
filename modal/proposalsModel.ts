@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 import { AWARD_SOURCES, LIFECYCLE_STAGES, type ProposalLifecycleState } from "../src/modules/proposalLifecycle/domain";
 
 export interface IProposal extends Document {

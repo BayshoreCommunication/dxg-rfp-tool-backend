@@ -136,7 +136,7 @@ async function testImageUpload() {
   try {
     fs.unlinkSync(testImagePath);
     console.log("\n🧹 Test image cleaned up");
-  } catch (error) {
+  } catch {
     // Ignore cleanup errors
   }
 

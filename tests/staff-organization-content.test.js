@@ -541,7 +541,7 @@ const noStoredReference = (view, label) => {
     for (const name of view[field]) {
       assert.equal(typeof name, "string", `${label}: ${field}`);
       assert.equal(name.length > 0, true, `${label}: ${field} empty`);
-      assert.doesNotMatch(name, /[\/\\?#]|^[a-z][a-z0-9+.-]*:/i, `${label}: ${field} ${name}`);
+      assert.doesNotMatch(name, /[/\\?#]|^[a-z][a-z0-9+.-]*:/i, `${label}: ${field} ${name}`);
     }
   }
 };

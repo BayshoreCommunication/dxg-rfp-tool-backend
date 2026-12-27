@@ -1,4 +1,5 @@
-import { Request, Router } from "express";
+import type { Request} from "express";
+import { Router } from "express";
 import { isAuthorizedBff } from "../controller/authController";
 import { discoverSignIn, exchangeSsoHandoff, ssoCallback, startSso } from "../controller/ssoController";
 import { securityRateLimit } from "../middleware/securityRateLimit";

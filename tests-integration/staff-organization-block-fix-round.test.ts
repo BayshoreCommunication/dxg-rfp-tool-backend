@@ -47,7 +47,7 @@ import { mongoVendorSubmissionDraftRepository } from "../src/modules/vendorRespo
 import { closePostgres } from "../config/postgres";
 import { closeSecurityRateLimitRedis } from "../middleware/securityRateLimit";
 import { closeSupportRedis } from "../src/modules/supportDesk/infrastructure/redis/supportRedis";
-import { cleanupOrganizations, seedOrganization, signIn, type Fixture, type Role } from "./memberFixtures";
+import { cleanupOrganizations, seedOrganization, signIn, type Fixture } from "./memberFixtures";
 
 const tag = randomMongoId().slice(0, 8);
 const oid = (value?: string) => new mongoose.Types.ObjectId(value);

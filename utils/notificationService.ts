@@ -1,6 +1,6 @@
 import crypto from "crypto";
-import http from "http";
-import { Duplex } from "stream";
+import type http from "http";
+import type { Duplex } from "stream";
 import Notification from "../modal/notificationModel";
 import RefreshSession from "../modal/refreshSessionModel";
 import { organizationBlockGate } from "../src/modules/organizationBlock/organizationBlockGate";
@@ -299,8 +299,8 @@ export const createNotification = async ({
 
     await emitUnreadNotificationCount(userId);
     return notification;
-  } catch (error: any) {
-    if (error?.code === 11000 && dedupeKey) {
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === 11000 && dedupeKey) {
       // scope-exempt: duplicate-key fallback for the notification this call just tried to insert
       return Notification.findOne({ dedupeKey, userId });
     }

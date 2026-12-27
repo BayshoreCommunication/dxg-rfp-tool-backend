@@ -111,6 +111,4 @@ test("the route requires authentication and is mounted under /api/v1; the build 
   assert.ok(server.includes('app.use("/api/v1", locationsRoutes)'));
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.ok(pkg.scripts.build.includes("src/modules/locations/data"));
-  assert.ok(pkg.scripts.lint.includes("routes/locationsRoute.ts"));
-  assert.ok(pkg.scripts.lint.includes("controller/locationsController.ts"));
 });

@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 /* The short-lived step between a correct password (or SSO) and a session
    (ORG-303/304). The client holds an opaque token; only its hash is stored. It

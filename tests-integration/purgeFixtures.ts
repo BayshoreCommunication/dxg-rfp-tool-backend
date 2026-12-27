@@ -61,7 +61,7 @@ export const startPurgeEnvironment = async (): Promise<void> => {
   try {
     await admin.query('SELECT 1');
   } catch (error) {
-    throw new Error(`integration services are not reachable; start them with \`npm run integration:up\`. ${String(error)}`);
+    throw new Error(`integration services are not reachable; start them with \`npm run integration:up\`. ${String(error)}`, { cause: error });
   }
   ensureMigrated();
   await ensureAppRole(admin);

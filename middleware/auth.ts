@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { NextFunction, Request, Response } from "express";
-import { TokenPayload, verifyAccessToken } from "../config/jwt";
+import type { NextFunction, Request, Response } from "express";
+import type { TokenPayload} from "../config/jwt";
+import { verifyAccessToken } from "../config/jwt";
 import Organization from "../modal/organizationModel";
 import OrganizationMembership from "../modal/organizationMembershipModel";
 import RefreshSession from "../modal/refreshSessionModel";
 import { runWithTenant } from "../src/modules/shared/tenancy/tenantContext";
 import { findSessionPrincipal } from "../src/modules/auth/infrastructure/mongo/mongoSessionAccountLoader";
-import { hasOrganizationAction, legacyAuthorizationRoles, OrganizationAction } from "../src/modules/identity/domain/authorizationPolicy";
+import type { OrganizationAction } from "../src/modules/identity/domain/authorizationPolicy";
+import { hasOrganizationAction, legacyAuthorizationRoles } from "../src/modules/identity/domain/authorizationPolicy";
 import type { RfpActor } from "../src/modules/identity/domain/rfpAccessPolicy";
-import { ActorLookups, resolveRfpActor } from "../src/modules/identity/application/resolveRfpActor";
+import type { ActorLookups} from "../src/modules/identity/application/resolveRfpActor";
+import { resolveRfpActor } from "../src/modules/identity/application/resolveRfpActor";
 import { mongoActorLookups } from "../src/modules/identity/application/mongoActorLookups";
 import { endSessionsOfBlockedOrganization, revokeInactiveMembershipSessions, revokeOtherSessionsAfterMembershipChange } from "../src/modules/auth/composition";
 import { ORGANIZATION_BLOCKED, ORGANIZATION_BLOCK_REVOKE_REASON, isOrganizationBlocked } from "../src/modules/organizationBlock/domain";
@@ -189,14 +192,14 @@ export const createAuthenticate = (
         dependencies.actorLookups,
       );
       runWithTenant({ organizationId: decoded.organizationId, userId: decoded.userId, rfpActor: req.rfpActor }, next);
-    } catch (error) {
+    } catch {
       res.status(401).json({
         success: false,
         message: "Invalid or expired token",
       });
       return;
     }
-  } catch (error) {
+  } catch {
     res.status(500).json({
       success: false,
       message: "Authentication error",

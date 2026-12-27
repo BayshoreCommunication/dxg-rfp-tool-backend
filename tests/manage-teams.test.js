@@ -22,7 +22,6 @@ const fakeTeams = () => {
   const view = ({ organizationId, ...team }) => ({ ...team });
   return {
     teams,
-    members,
     async list(organizationId) { return teams.filter((t) => t.organizationId === organizationId).map(view); },
     async findById(organizationId, teamId) { const t = teams.find((x) => x.id === teamId && x.organizationId === organizationId); return t ? view(t) : null; },
     async create({ organizationId, name }) {

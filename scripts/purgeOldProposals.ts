@@ -96,6 +96,18 @@ const statusFilter = (status: Status): Record<string, unknown> => {
   return {};
 };
 
+// The fields this script selects.
+type UserRow = { _id: mongoose.Types.ObjectId; email?: string };
+type ProposalRow = {
+  _id: mongoose.Types.ObjectId;
+  status?: string;
+  isDraft?: boolean;
+  organizationId?: mongoose.Types.ObjectId | null;
+  userId?: mongoose.Types.ObjectId | null;
+  event?: { eventName?: string };
+  createdAt?: Date;
+};
+
 (async () => {
   const options = parseArgs(process.argv.slice(2));
 
@@ -106,7 +118,7 @@ const statusFilter = (status: Status): Record<string, unknown> => {
   const filter: Record<string, unknown> = { ...statusFilter(options.status) };
   if (options.createdBefore) filter.createdAt = { $lt: options.createdBefore };
   if (options.owners.length) {
-    const users = await User.find({ email: { $in: options.owners } }).select("_id email").lean<Record<string, any>[]>();
+    const users = await User.find({ email: { $in: options.owners } }).select("_id email").lean<UserRow[]>();
     const missing = options.owners.filter((email) => !users.some((user) => String(user.email).toLowerCase() === email));
     if (missing.length) throw new Error(`No user found for: ${missing.join(", ")}`);
     filter.userId = { $in: users.map((user) => user._id) };
@@ -114,10 +126,10 @@ const statusFilter = (status: Status): Record<string, unknown> => {
 
   const matched = await Proposal.find(filter)
     .select("_id status isDraft organizationId userId event.eventName createdAt")
-    .lean<Record<string, any>[]>();
+    .lean<ProposalRow[]>();
 
   const ownerIds = [...new Set(matched.map((p) => String(p.userId)))].filter((id) => mongoose.isValidObjectId(id));
-  const owners = await User.find({ _id: { $in: ownerIds } }).select("_id email").lean<Record<string, any>[]>();
+  const owners = await User.find({ _id: { $in: ownerIds } }).select("_id email").lean<UserRow[]>();
   const emailById = new Map(owners.map((user) => [String(user._id), String(user.email)]));
 
   const live = matched.filter((p) => p.status !== "unsubmitted");

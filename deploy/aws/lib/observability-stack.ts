@@ -3,10 +3,10 @@ import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as actions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
-import { Construct } from "constructs";
-import { EnvironmentConfig } from "./config";
-import { AppStack } from "./app-stack";
-import { DataStack } from "./data-stack";
+import type { Construct } from "constructs";
+import type { EnvironmentConfig } from "./config";
+import type { AppStack } from "./app-stack";
+import type { DataStack } from "./data-stack";
 
 /* Alarms and the alert topic. The worker and dispatcher expose no health
  * port, so their health signals are: ECS running-task count, task restarts

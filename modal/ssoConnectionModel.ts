@@ -1,4 +1,5 @@
-import mongoose, { Document, Schema } from "mongoose";
+import type { Document} from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 /* An organization's own OpenID Connect identity provider (Okta, Entra tenant, Google
    Workspace, ...). One per organization. It may only sign in emails on `domains`, and

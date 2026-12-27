@@ -1,5 +1,5 @@
-import { Response } from "express";
-import { AuthRequest } from "../middleware/auth";
+import type { Response } from "express";
+import type { AuthRequest } from "../middleware/auth";
 import { correlationId } from "./authController";
 import { domainVerification } from "../src/modules/domainVerification/composition";
 import { verificationInstructions, type DomainRecord } from "../src/modules/domainVerification/application/manageDomains";

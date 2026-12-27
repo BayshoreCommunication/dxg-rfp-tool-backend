@@ -203,8 +203,6 @@ test("a member of another organization is 404 on every route, the same answer as
 
 // ── Ownership ────────────────────────────────────────────────────────────────────────────────
 
-const owners = (rows, organizationId) => rows.filter((r) => r.organizationId === organizationId && r.roles.includes("owner")).map((r) => r.userId);
-
 // ── Reassignment ─────────────────────────────────────────────────────────────────────────────
 
 // ── Audit ────────────────────────────────────────────────────────────────────────────────────
