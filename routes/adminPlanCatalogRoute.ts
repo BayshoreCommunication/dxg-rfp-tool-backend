@@ -53,6 +53,15 @@ const alertReads = securityRateLimit({
   identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
 });
 router.get("/admin/billing/alerts", authenticate, staffOnly, alertReads, billingController.alerts);
+// Phase 5f: platform AI cost (tokens and provider cost by day, model and feature). Reads every
+// organization's attempts under its own tenant: the same tighter limit as the alerts.
+const aiCostReads = securityRateLimit({
+  name: "platform-ai-cost-read",
+  limit: 30,
+  windowMs: 15 * 60_000,
+  identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
+});
+router.get("/admin/ai-cost", authenticate, staffOnly, aiCostReads, billingController.aiCost);
 router.put("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, catalogWrites, billingController.setGraceDays);
 
 export default router;

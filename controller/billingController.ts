@@ -8,10 +8,12 @@ import type { BillingSummary } from "../src/modules/billing/application/billingS
 import type { BillingOverview } from "../src/modules/billing/application/billingOverview";
 import type { OrganizationBillingDetail } from "../src/modules/billing/application/organizationBilling";
 import type { BillingAlerts } from "../src/modules/billing/application/billingAlerts";
+import type { PlatformAiCost } from "../src/modules/billing/application/platformAiCost";
 import { UsageMeteringError } from "../src/modules/usageMetering/domain";
 import {
   billing as defaultBilling,
   billingAlerts as defaultAlerts,
+  platformAiCost as defaultAiCost,
   billingOverview as defaultOverview,
   billingSummary as defaultSummary,
   organizationBilling as defaultOrganizationBilling,
@@ -55,6 +57,7 @@ export const createBillingController = (
   overview: (staff: PlanStaff) => Promise<BillingOverview> = defaultOverview,
   organizationBilling: (staff: PlanStaff, organizationId: unknown) => Promise<OrganizationBillingDetail> = defaultOrganizationBilling,
   alerts: (staff: PlanStaff) => Promise<BillingAlerts> = defaultAlerts,
+  aiCost: (staff: PlanStaff, query: { days?: unknown }) => Promise<PlatformAiCost> = defaultAiCost,
 ) => {
   const handle = (run: (req: AuthRequest) => Promise<unknown>) => async (req: AuthRequest, res: Response) => {
     try {
@@ -115,6 +118,19 @@ export const createBillingController = (
         }
         console.error("Billing alerts error:", error instanceof Error ? error.name : "unknown");
         res.status(500).json({ success: false, code: "BILLING_ALERTS_ERROR", message: "Request failed" });
+      }
+    },
+    /** Phase 5f: platform AI cost by day, model and feature. Staff only; recorded on the staff side. */
+    async aiCost(req: AuthRequest, res: Response) {
+      try {
+        res.status(200).json({ success: true, data: await aiCost(staffFrom(req), { days: req.query?.days }) });
+      } catch (error) {
+        if (error instanceof BillingError) {
+          res.status(error.status).json({ success: false, code: error.code, message: error.message });
+          return;
+        }
+        console.error("Platform AI cost error:", error instanceof Error ? error.name : "unknown");
+        res.status(500).json({ success: false, code: "PLATFORM_AI_COST_ERROR", message: "Request failed" });
       }
     },
     checkout: handle((req) => service.checkout(memberFrom(req), body(req))),
