@@ -96,7 +96,7 @@ test("AC: staff see each customer organization's plan and RFPs created against t
 
   const searched = await management.list(staff(), { search: "  beta ", page: "0" });
   assert.deepEqual(searched.organizations.map((o) => o.id), [BETA]);
-  assert.deepEqual(searched.filters, { search: "beta" });
+  assert.deepEqual(searched.filters, { search: "beta", plan: null, billing: null, usage: null });
 });
 
 test("the limit shown follows the configured free-trial limit", async () => {

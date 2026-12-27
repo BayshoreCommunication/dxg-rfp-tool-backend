@@ -6,6 +6,7 @@ import { blockedSince } from "../../organizationBlock/domain";
 import { isLiveSubscription, LIVE_SUBSCRIPTION_STATUSES } from "../../billing/domain/billing";
 import {
   PLAN_AUDIT,
+  type BillingFilter,
   type OrganizationPlanDirectory,
   type OrganizationPlanRecord,
   type PlanChangeRecord,
@@ -37,15 +38,31 @@ const record = (doc: Record<string, unknown>): OrganizationPlanRecord => ({
   billedByStripe: isLiveSubscription((doc.subscription as { status?: unknown } | null | undefined)?.status),
 });
 
+/* The staff list's billing filters over the stored Stripe subscription (phase 5b):
+   - active: a subscription that holds its plan and isn't set to end;
+   - past_due: a failed payment (past due or unpaid);
+   - canceling: set to end at the period's end;
+   - none: no live subscription (never subscribed, or ended). */
+const PAST_DUE = ["past_due", "unpaid"];
+export const billingFilterOf = (billing: BillingFilter): Record<string, unknown> => {
+  if (billing === "active") return { "subscription.status": { $in: ["active", "trialing"] }, "subscription.cancelAtPeriodEnd": { $ne: true } };
+  if (billing === "past_due") return { "subscription.status": { $in: PAST_DUE } };
+  if (billing === "canceling") return { "subscription.status": { $in: [...LIVE_SUBSCRIPTION_STATUSES] }, "subscription.cancelAtPeriodEnd": true };
+  return { "subscription.status": { $nin: [...LIVE_SUBSCRIPTION_STATUSES] } };
+};
+
 export const isValidOrganizationId = (value: string) => /^[a-f0-9]{24}$/i.test(value);
 
 export const mongoOrganizationPlanDirectory: OrganizationPlanDirectory = {
-  async list({ search, skip, limit }) {
+  async list({ search, skip, limit, plan, billing }) {
     const filter: Record<string, unknown> = { ...CUSTOMER };
     if (search) {
       const pattern = { $regex: escapeRegex(search), $options: "i" };
       filter.$or = [{ name: pattern }, { slug: pattern }, ...(isValidOrganizationId(search) ? [{ _id: oid(search) }] : [])];
     }
+    // Phase 5b. `plan.orMissing` (the free trial) also matches rows with no plan stored ($in null).
+    if (plan) filter.plan = plan.orMissing ? { $in: [plan.key, null] } : plan.key;
+    if (billing) Object.assign(filter, billingFilterOf(billing));
     const [docs, total] = await Promise.all([
       Organization.find(filter).select(FIELDS).sort({ name: 1, _id: 1 }).collation({ locale: "en", strength: 2 })
         .skip(skip).limit(limit).lean<Record<string, unknown>[]>(),

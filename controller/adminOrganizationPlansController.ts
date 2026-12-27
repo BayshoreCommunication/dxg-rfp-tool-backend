@@ -52,7 +52,9 @@ export const createAdminOrganizationPlansController = (
     }
   };
   return {
-    list: handle((req) => management.list(staffFrom(req), { page: req.query.page, search: req.query.search })),
+    list: handle((req) => management.list(staffFrom(req), {
+      page: req.query.page, search: req.query.search, plan: req.query.plan, billing: req.query.billing, usage: req.query.usage,
+    })),
     get: handle((req) => management.get(staffFrom(req), req.params.organizationId)),
     account: handle((req) => accountDetail.get(staffFrom(req), req.params.organizationId)),
     change: handle((req) => {

@@ -8,11 +8,16 @@ import { postgresPlanCatalogStore } from "./infrastructure/postgresPlanCatalogSt
 import { mongoOrganizationAccountSource } from "./infrastructure/mongoOrganizationAccountSource";
 import { isValidOrganizationId, mongoOrganizationPlanDirectory } from "./infrastructure/mongoOrganizationPlanDirectory";
 import { invalidatePlanCatalog, planCatalog } from "./infrastructure/postgresPlanCatalog";
+// The billing composition imports only this module's plan catalog, so this is no import cycle.
+import { billingSummary } from "../billing/composition";
+import { staffBillingRow } from "../billing/application/billingSummary";
 
 export const organizationPlanManagement = createOrganizationPlanManagement({
   directory: mongoOrganizationPlanDirectory,
   isValidId: isValidOrganizationId,
   catalog: () => planCatalog(),
+  // Phase 5b: billing status and use against limits on the staff list, from the billing summary.
+  billingRow: async (organizationId) => staffBillingRow(await billingSummary({ organizationId, roles: [] }, { plans: false })),
 });
 
 export const organizationAccountDetail = createOrganizationAccountDetail({

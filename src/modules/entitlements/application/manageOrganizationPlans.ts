@@ -7,7 +7,7 @@ import {
   type CatalogSource,
   type PlanId,
 } from "../domain/plans";
-import type { PlanCatalog } from "../domain/planCatalog";
+import { FALLBACK_PLAN, type PlanCatalog } from "../domain/planCatalog";
 
 /* Plan management (ORG-603, DXG decision Q2). RFPilot staff, signed in to the admin app with an
    `admins` account, see every customer organization's plan and RFP usage and change the plan.
@@ -65,9 +65,40 @@ export type PlanChangeAudit = {
   metadata: Record<string, unknown>;
 };
 
+/** Subscriptions phase 5b: the staff list's billing filters, applied in the directory query. */
+export type BillingFilter = "active" | "past_due" | "canceling" | "none";
+export const BILLING_FILTERS: readonly BillingFilter[] = ["active", "past_due", "canceling", "none"];
+/** Near: some limit at 80% or more and none reached. Over: some limit reached. */
+export type UsageFilter = "near" | "over";
+export const USAGE_FILTERS: readonly UsageFilter[] = ["near", "over"];
+
+export type StaffMeter = { used: number; limit: number | null };
+/** One organization's billing state and use against its limits, for the staff list (phase 5b). */
+export type StaffBillingRow = {
+  status: string;
+  renewsAt: string | null;
+  cancelsAtPeriodEnd: boolean;
+  graceEndsAt: string | null;
+  /** The month monthly meters count ("YYYY-MM"), or null for lifetime allowances. */
+  period: string | null;
+  usage: { proposals: StaffMeter; aiCredits: StaffMeter | null; seats: StaffMeter };
+};
+
+/** The highest share of any limit used: "over" when one is reached, "near" from 80%. A limit of 0
+    (not on the plan) or none (unlimited) counts as neither. */
+export const usageBandOf = (row: StaffBillingRow): UsageFilter | null => {
+  let band: UsageFilter | null = null;
+  for (const meter of [row.usage.proposals, row.usage.aiCredits, row.usage.seats]) {
+    if (!meter || meter.limit === null || meter.limit <= 0) continue;
+    if (meter.used >= meter.limit) return "over";
+    if (meter.used >= meter.limit * 0.8) band = "near";
+  }
+  return band;
+};
+
 export interface OrganizationPlanDirectory {
   // Customer organizations only: legacy holding tenants are exempt from plans and never listed.
-  list(input: { search: string; skip: number; limit: number }): Promise<{ organizations: OrganizationPlanRecord[]; total: number }>;
+  list(input: { search: string; skip: number; limit: number; plan?: { key: string; orMissing: boolean } | null; billing?: BillingFilter | null }): Promise<{ organizations: OrganizationPlanRecord[]; total: number }>;
   find(organizationId: string): Promise<OrganizationPlanRecord | null>;
   /* Sets the plan only while the stored plan is still `expectedPlan`, and writes the audit event
      in the same transaction, so a plan never changes without its event. Null when the
@@ -83,9 +114,14 @@ type Dependencies = {
   env?: NodeJS.ProcessEnv;
   /** The plan catalog, refreshed when due. Tests pass `env` instead to use the built-in plans. */
   catalog?: () => Promise<PlanCatalog>;
+  /** Phase 5b: one organization's billing row (from the billing summary). Null when it can't be read. */
+  billingRow?: (organizationId: string) => Promise<StaffBillingRow | null>;
 };
 
 const PER_PAGE = 20;
+/** The near/over-limit filter reads each candidate's usage: at most this many, in name order. */
+const USAGE_SCAN_MAX = 1000;
+const ROW_CONCURRENCY = 6;
 const HISTORY_LIMIT = 20;
 const NOTE_MAX = 500;
 
@@ -108,6 +144,28 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
   const { directory } = dependencies;
   const catalogNow = async (): Promise<PlanCatalog> =>
     resolveCatalog(dependencies.env ?? (dependencies.catalog ? await dependencies.catalog() : process.env));
+
+  /* Each organization's billing row, a few at a time. A row that fails to read is left out (the list
+     shows "unavailable" for it) rather than failing the whole page. */
+  const rowsOf = async (ids: readonly string[]): Promise<Map<string, StaffBillingRow>> => {
+    const rows = new Map<string, StaffBillingRow>();
+    const read = dependencies.billingRow;
+    if (!read) return rows;
+    for (let start = 0; start < ids.length; start += ROW_CONCURRENCY) {
+      await Promise.all(ids.slice(start, start + ROW_CONCURRENCY).map(async (id) => {
+        try {
+          const row = await read(id);
+          if (row) rows.set(id, row);
+        } catch {
+          // Left out: shown as unavailable.
+        }
+      }));
+    }
+    return rows;
+  };
+  // `billing` is present only when the server reads billing rows: null for a row it couldn't read.
+  const billingField = (rows: Map<string, StaffBillingRow>, id: string) =>
+    dependencies.billingRow ? { billing: rows.get(id) ?? null } : {};
 
   const assertStaff = (staff: PlanStaff) => {
     if (!isPlanStaff(staff)) throw new PlanManagementError("PLAN_MANAGEMENT_FORBIDDEN", "Only RFPilot staff can do that.", 403);
@@ -163,18 +221,50 @@ export const createOrganizationPlanManagement = (dependencies: Dependencies) => 
   };
 
   return {
-    async list(staff: PlanStaff, query: { page?: unknown; search?: unknown }) {
+    /* Phase 5b filters: `plan` (a catalog plan key; the free trial also matches organizations
+       with no plan stored), `billing` (active, past_due, canceling, none) and `usage` (near, over).
+       An unknown filter value is ignored, not refused, so an old link still opens the list. */
+    async list(staff: PlanStaff, query: { page?: unknown; search?: unknown; plan?: unknown; billing?: unknown; usage?: unknown }) {
       assertStaff(staff);
       const page = pageOf(query.page);
       const search = String(query.search ?? "").trim().slice(0, 100);
-      const { organizations, total } = await directory.list({ search, skip: (page - 1) * PER_PAGE, limit: PER_PAGE });
-      const totalPages = Math.ceil(total / PER_PAGE) || 1;
       const catalog = await catalogNow();
+      const planKey = typeof query.plan === "string" && catalog.plans.has(query.plan) ? query.plan : null;
+      const billing = BILLING_FILTERS.find((value) => value === query.billing) ?? null;
+      const usage = dependencies.billingRow ? USAGE_FILTERS.find((value) => value === query.usage) ?? null : null;
+      const plan = planKey ? { key: planKey, orMissing: planKey === FALLBACK_PLAN } : null;
+      const filters = { search, plan: planKey, billing, usage };
+
+      if (!usage) {
+        const { organizations, total } = await directory.list({ search, plan, billing, skip: (page - 1) * PER_PAGE, limit: PER_PAGE });
+        const rows = await rowsOf(organizations.map((organization) => organization.id));
+        const totalPages = Math.ceil(total / PER_PAGE) || 1;
+        return {
+          organizations: organizations.map((organization) => ({ ...view(organization, catalog), ...billingField(rows, organization.id) })),
+          plans: plans(catalog),
+          pagination: { page, perPage: PER_PAGE, total, totalPages, hasNextPage: page < totalPages, hasPrevPage: page > 1 },
+          filters,
+        };
+      }
+
+      // Usage lives in two databases, so the near/over filter reads each candidate's row and pages
+      // the matches here. `scan` says how many were read and whether there were more.
+      const candidates = await directory.list({ search, plan, billing, skip: 0, limit: USAGE_SCAN_MAX + 1 });
+      const checked = candidates.organizations.slice(0, USAGE_SCAN_MAX);
+      const rows = await rowsOf(checked.map((organization) => organization.id));
+      const matches = checked.filter((organization) => {
+        const row = rows.get(organization.id);
+        return row ? usageBandOf(row) === usage : false;
+      });
+      const total = matches.length;
+      const totalPages = Math.ceil(total / PER_PAGE) || 1;
       return {
-        organizations: organizations.map((organization) => view(organization, catalog)),
+        organizations: matches.slice((page - 1) * PER_PAGE, page * PER_PAGE)
+          .map((organization) => ({ ...view(organization, catalog), ...billingField(rows, organization.id) })),
         plans: plans(catalog),
         pagination: { page, perPage: PER_PAGE, total, totalPages, hasNextPage: page < totalPages, hasPrevPage: page > 1 },
-        filters: { search },
+        filters,
+        scan: { checked: checked.length, truncated: candidates.organizations.length > USAGE_SCAN_MAX },
       };
     },
 

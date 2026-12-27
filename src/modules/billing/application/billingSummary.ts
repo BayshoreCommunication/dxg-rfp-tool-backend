@@ -1,3 +1,4 @@
+import type { StaffBillingRow } from "../../entitlements/application/manageOrganizationPlans";
 import { FALLBACK_PLAN, type CatalogPlan, type PlanCatalog } from "../../entitlements/domain/planCatalog";
 import { entitlementsOf, isPlanExempt, planIdOf, planOf, type OrganizationPlanState } from "../../entitlements/domain/plans";
 import { modeOf, periodKey, type EnforcementGate } from "../../entitlements/domain/limits";
@@ -150,3 +151,17 @@ export const createBillingSummary = (dependencies: {
     hasBillingAccount: state.hasCustomer,
   };
 };
+
+/** Phase 5b: the staff organization list's row, cut from the summary (no plan offers, no Stripe ids). */
+export const staffBillingRow = (summary: BillingSummary): StaffBillingRow => ({
+  status: summary.status,
+  renewsAt: summary.subscription?.renewsAt ?? null,
+  cancelsAtPeriodEnd: summary.subscription?.cancelsAtPeriodEnd ?? false,
+  graceEndsAt: summary.subscription?.graceEndsAt ?? null,
+  period: summary.period,
+  usage: {
+    proposals: { used: summary.usage.proposals.used, limit: summary.usage.proposals.limit },
+    aiCredits: summary.usage.aiCredits ? { used: summary.usage.aiCredits.used, limit: summary.usage.aiCredits.limit } : null,
+    seats: { used: summary.usage.seats.used, limit: summary.usage.seats.limit },
+  },
+});
