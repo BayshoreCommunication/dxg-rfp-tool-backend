@@ -31,7 +31,7 @@ before(async () => {
   ]);
   const record = (organizationId: mongoose.Types.ObjectId, metadata: Record<string, unknown>) => ({
     organizationId, action: PLAN_AUDIT.changed, targetType: "organization", targetId: String(organizationId),
-    decision: "allowed", reason: "integration", correlationId: `intov-${tag}`, metadata,
+    decision: "allowed" as const, reason: "integration", correlationId: `intov-${tag}`, metadata,
   });
   await SecurityAuditEvent.create([
     record(ids[0], { fromPlan: "free_trial", toPlan: starter, source: "stripe", subscriptionStatus: "active" }),
