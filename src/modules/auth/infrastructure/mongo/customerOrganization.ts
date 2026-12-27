@@ -35,7 +35,7 @@ type CustomerFields = Record<string, unknown> & { name: string; email: string; c
 export const createCustomerWithOrganization = async (fields: CustomerFields) => {
   const session = await mongoose.startSession();
   try {
-    let user: Record<string, unknown> | null = null;
+    let user: ({ _id: mongoose.Types.ObjectId } & Record<string, unknown>) | null = null;
     await session.withTransaction(async () => {
       const organizationName = organizationNameFor(fields);
       const [organization] = await Organization.create(
@@ -52,8 +52,8 @@ export const createCustomerWithOrganization = async (fields: CustomerFields) => 
       user = await User.findOneAndUpdate(
         { _id: new mongoose.Types.ObjectId() },
         { $setOnInsert: { ...fields, organizationId: organization._id, role: "customer", isBlocked: false } },
-        { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true, session },
-      ).select("-password").lean();
+        { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true, session },
+      ).select("-password").lean<{ _id: mongoose.Types.ObjectId } & Record<string, unknown>>();
       if (!user) throw new Error("Customer account was not created");
       await OrganizationMembership.create(
         [{ organizationId: organization._id, userId: user._id, roles: ["owner"], status: "active", activatedAt: new Date() }],

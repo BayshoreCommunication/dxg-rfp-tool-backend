@@ -15,10 +15,9 @@ const CONTACT_PATHS = [
 // Runs the schema's own conditional-required validator with an explicit `this`,
 // mirroring how Mongoose binds document context (save) and query context
 // (findOneAndUpdate with runValidators + context:"query").
+// Mongoose 9: doValidate(value, scope) returns a promise that rejects with the error.
 const validateWithScope = (schemaPath, scope) =>
-  new Promise((resolve) => {
-    Proposal.schema.path(schemaPath).doValidate("", (error) => resolve(error ?? null), scope);
-  });
+  Proposal.schema.path(schemaPath).doValidate("", scope).then(() => null, (error) => error ?? null);
 
 test("draft saves do not require contact details in query context", async () => {
   for (const schemaPath of CONTACT_PATHS) {

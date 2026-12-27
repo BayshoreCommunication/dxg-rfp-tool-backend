@@ -18,7 +18,7 @@ export const mongoNotificationRepository: NotificationRepository = {
         .sort({ createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .lean(),
+        .lean<Record<string, unknown>[]>(),
       Notification.countDocuments(filter), // tenant-scoped: filter has tenantFilter()
       Notification.countDocuments({ userId: ownerUserId, isRead: false, ...tenantFilter() }),
     ]);
@@ -33,10 +33,10 @@ export const mongoNotificationRepository: NotificationRepository = {
     return Notification.findOneAndUpdate(
       { _id: notificationId, userId: ownerUserId, ...tenantFilter() },
       { isRead: true, readAt },
-      { new: true },
+      { returnDocument: "after" },
     )
       .select(NOTIFICATION_SELECT)
-      .lean();
+      .lean<Record<string, unknown>>();
   },
 
   async markAllOwnedRead({ ownerUserId, readAt }) {

@@ -13,7 +13,7 @@ import mongoose from 'mongoose';
 import app from '../server';
 import Admin from '../modal/adminModel';
 import Organization from '../modal/organizationModel';
-import OrganizationMembership from '../modal/organizationMembershipModel';
+import OrganizationMembership, { type OrganizationRole } from '../modal/organizationMembershipModel';
 import OrganizationVendor from '../modal/organizationVendorModel';
 import RefreshSession from '../modal/refreshSessionModel';
 import SecurityAuditEvent from '../modal/securityAuditEventModel';
@@ -34,7 +34,7 @@ const STAFF_NAME = `${MARKER} Staff Person`;
 const staffId = new mongoose.Types.ObjectId();
 const PASSWORD = `pw-${randomMongoId()}`;
 
-const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: string[], name = key) => {
+const member = async (organizationId: mongoose.Types.ObjectId, key: string, roles: OrganizationRole[], name = key) => {
   const user = await User.create({ name, email: `${key}-${randomMongoId().slice(0, 10)}@example.com`, password: 'not-a-real-hash', role: 'customer', organizationId });
   const membership = await OrganizationMembership.create({ organizationId, userId: user._id, roles, status: 'active' });
   const session = await authenticationSessions.begin({
