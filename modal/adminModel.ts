@@ -74,13 +74,12 @@ const adminSchema = new Schema<IAdmin>(
 
 // Same contract as the User model: a plain password set through save() is
 // hashed; already-hashed values written with update operators are left alone.
-adminSchema.pre("save", async function (next) {
+adminSchema.pre("save", async function () {
   if (!this.isModified("password") || !this.password) {
-    return next();
+    return;
   }
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
-  next();
 });
 
 adminSchema.index({ organizationId: 1, email: 1 });

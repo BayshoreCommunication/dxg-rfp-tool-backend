@@ -262,7 +262,7 @@ export const mongoVendorSubmissionDraftRepository: VendorSubmissionDraftReposito
         },
         $inc: { draftRevision: 1 },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<DraftRow>();
     return row ? toRecord(row) : null;
   },
@@ -285,7 +285,7 @@ export const mongoVendorSubmissionDraftRepository: VendorSubmissionDraftReposito
         },
         $inc: { draftRevision: 1 },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<DraftRow>();
     if (!retired) return null;
     try {
@@ -331,7 +331,7 @@ export const mongoVendorSubmissionDraftRepository: VendorSubmissionDraftReposito
         },
         $inc: { draftRevision: 1 },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<DraftRow>();
     return row ? toRecord(row) : null;
   },
@@ -355,7 +355,7 @@ export const mongoVendorSubmissionDraftRepository: VendorSubmissionDraftReposito
           finalizationStartedAt: input.now,
         },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<DraftRow>();
     return row ? toRecord(row) : null;
   },
@@ -396,7 +396,7 @@ export const mongoVendorSubmissionDraftRepository: VendorSubmissionDraftReposito
         },
         $inc: { draftRevision: 1 },
       },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean<DraftRow>();
     return row ? toRecord(row) : null;
   },

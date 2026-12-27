@@ -44,7 +44,7 @@ export const mongoStaffMemberDirectory: StaffMemberDirectory = {
     if (!row) return null;
     const [person, teamRows] = await Promise.all([
       User.findOne({ _id: user }).select("name email").lean<Row>(),
-      TeamMembership.find({ organizationId: organization, userId: user }).select("teamId isManager").limit(TEAM_MEMBERSHIP_LIMIT).lean<Row[]>(),
+      TeamMembership.find({ organizationId: organization, userId: user }).select("teamId isManager").limit(TEAM_MEMBERSHIP_LIMIT).lean<(Row & { teamId: mongoose.Types.ObjectId })[]>(),
     ]);
     const teams = teamRows.length === 0
       ? []

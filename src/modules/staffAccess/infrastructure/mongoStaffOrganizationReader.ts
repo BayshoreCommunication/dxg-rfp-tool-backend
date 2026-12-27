@@ -132,7 +132,7 @@ export const mongoStaffOrganizationReader: StaffOrganizationReader = {
   },
 
   async pendingInvitations(organizationId, limit) {
-    const filter = { organizationId: oid(organizationId), status: "pending" };
+    const filter = { organizationId: oid(organizationId), status: "pending" as const };
     const [rows, total] = await Promise.all([
       // The token hashes and delivery bookkeeping are never selected.
       Invitation.find(filter).select("email role status expiresAt createdAt").sort({ createdAt: -1, _id: -1 }).limit(limit).lean<Row[]>(),
@@ -153,7 +153,7 @@ export const mongoStaffOrganizationReader: StaffOrganizationReader = {
     const organization = oid(organizationId);
     const teams = await Team.find({ organizationId: organization })
       .select("name archived archivedAt createdAt")
-      .sort({ archived: 1, name: 1 }).collation(collation).limit(TEAM_LIMIT).lean<Row[]>();
+      .sort({ archived: 1, name: 1 }).collation(collation).limit(TEAM_LIMIT).lean<(Row & { _id: mongoose.Types.ObjectId })[]>();
     if (teams.length === 0) return [];
     const memberships = await TeamMembership.find({ organizationId: organization, teamId: { $in: teams.map((team) => team._id) } })
       .select("teamId userId isManager").limit(TEAM_MEMBERSHIP_LIMIT).lean<Row[]>();

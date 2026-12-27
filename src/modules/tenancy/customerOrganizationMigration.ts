@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import type { Pool, PoolClient } from "pg";
 import Organization from "../../../modal/organizationModel";
 import Proposal from "../../../modal/proposalsModel";
-import User from "../../../modal/userModel";
+import User, { type IUser } from "../../../modal/userModel";
 import VendorResponse from "../../../modal/vendorResponseModel";
 import { MOVABLE_COLLECTIONS, moveAllDocuments, moveCustomerDocuments, moveMembership, restoreMembership, type MongoMoveCounts } from "./mongoTenantMove";
 import { loadTenantSchema, moveAllRows, moveCustomerRows, withRowMovesAllowed, type MoveCounts, type TenantSchema } from "./postgresTenantMove";
@@ -144,7 +144,7 @@ export const migrateCustomerOrganizations = async (input: {
 
   const fromId = new mongoose.Types.ObjectId(fromOrganizationId);
   const remaining = {
-    customers: await User.countDocuments({ organizationId: fromId, role: { $nin: [...STAFF_ROLES] } }),
+    customers: await User.countDocuments({ organizationId: fromId, role: { $nin: [...STAFF_ROLES] as NonNullable<IUser["role"]>[] } }),
     proposals: await Proposal.countDocuments({ organizationId: fromId }),
     vendorResponses: await VendorResponse.countDocuments({ organizationId: fromId }),
   };

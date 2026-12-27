@@ -7,7 +7,7 @@ import { tenantFilter } from "../../../shared/tenancy/tenantContext";
 const safeData = (value: unknown): Record<string, unknown> =>
   JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 
-const toAccount = (user: { _id: unknown; email: string; role?: string } & Record<string, unknown>) => ({
+const toAccount = (user: { _id: unknown; email: string; role?: string }) => ({
   id: String(user._id),
   email: user.email,
   role: user.role,
@@ -43,7 +43,7 @@ export const mongoUserAccountRepository: UserAccountRepository = {
       delete update.passwordHash;
     }
     const user = await User.findOneAndUpdate({ _id: id, ...tenantFilter() }, { $set: update }, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).select("-password").lean();
     if (!user) throw new Error("User disappeared during update");
