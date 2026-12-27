@@ -54,7 +54,7 @@ export const mongoTeamRepository: TeamRepository = {
 
   async rename({ organizationId, teamId, name }) {
     try {
-      const team = await Team.findOneAndUpdate({ _id: teamId, organizationId, archived: false }, { $set: { name } }, { new: true, runValidators: true })
+      const team = await Team.findOneAndUpdate({ _id: teamId, organizationId, archived: false }, { $set: { name } }, { returnDocument: "after", runValidators: true })
         .lean<TeamDocument | null>();
       return team ? toRecord(team) : null;
     } catch (error) {

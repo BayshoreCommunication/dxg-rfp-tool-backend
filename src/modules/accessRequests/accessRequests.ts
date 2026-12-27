@@ -1,7 +1,7 @@
 import type mongoose from "mongoose";
 import AccessRequest, { ACCESS_REQUEST_STATUSES, type AccessRequestStatus } from "../../../modal/accessRequestModel";
 import Organization from "../../../modal/organizationModel";
-import OrganizationMembership from "../../../modal/organizationMembershipModel";
+import OrganizationMembership, { type OrganizationRole } from "../../../modal/organizationMembershipModel";
 import User from "../../../modal/userModel";
 import { isPublicMailDomain } from "../domainVerification/domain/domainRules";
 import type { CreateOutcome, InvitationService } from "../invitations/application/manageInvitations";
@@ -27,7 +27,7 @@ export { ACCESS_REQUEST_STATUSES };
 export type DomainMatchBasis = "verified_domain" | "member_email";
 export type DomainOrganization = { id: string; name: string; autoApproveDomain: boolean; basis: DomainMatchBasis };
 
-const ADMIN_ROLES = ["owner", "organization_admin"];
+const ADMIN_ROLES: OrganizationRole[] = ["owner", "organization_admin"];
 const NAME_MAX = 200;
 const objectIdPattern = /^[a-f0-9]{24}$/i;
 
@@ -251,7 +251,7 @@ export const createAccessRequestService = (deps: {
     const updated = await AccessRequest.findOneAndUpdate(
       { _id: found._id, status: "pending" },
       { $set: { status: "approved", decidedBy: actor.userId, decidedAt: at, invitationId: row.outcome === "invited" ? row.invitation.id : null } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<Stored | null>();
     if (!updated) return { kind: "not_pending", status: "approved" };
     await deps.audit({
@@ -267,7 +267,7 @@ export const createAccessRequestService = (deps: {
     const updated = await AccessRequest.findOneAndUpdate(
       { _id: found._id, status: "pending" },
       { $set: { status: "denied", decidedBy: actor.userId, decidedAt: now() } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<Stored | null>();
     if (!updated) return { kind: "not_pending", status: "denied" };
     await deps.audit({

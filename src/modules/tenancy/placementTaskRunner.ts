@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import Admin, { ADMIN_ACCOUNT_ROLES } from "../../../modal/adminModel";
-import OrganizationMembership from "../../../modal/organizationMembershipModel";
+import OrganizationMembership, { type OrganizationRole } from "../../../modal/organizationMembershipModel";
 import { legacyAuthorizationRoles } from "../identity/domain/authorizationPolicy";
 import { placeLegacyCustomer, PlacementError, rollbackPlacement, type PlacementActor, type PlacementJournalEntry, type PlacementTaskRecord } from "./legacyCustomerPlacement";
 import { claimQueuedTask, mongoPlacementTaskStore, recordTaskHeartbeat } from "./placementTaskStore";
@@ -25,7 +25,8 @@ export type PlacementTaskOutcome =
   | { ran: true; ok: false; operation: "placement" | "rollback"; code: string; message: string; details?: Record<string, unknown> };
 
 const isObjectId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value);
-const STAFF_MEMBERSHIP_ROLES = [...new Set(ADMIN_ACCOUNT_ROLES.flatMap(legacyAuthorizationRoles))];
+// Every staff account role maps to legacy DXG membership roles (super_admin, dxg_admin).
+const STAFF_MEMBERSHIP_ROLES = [...new Set(ADMIN_ACCOUNT_ROLES.flatMap(legacyAuthorizationRoles))] as OrganizationRole[];
 
 // The staff member the request names must still be one: an unblocked account in the `admins`
 // collection, belonging to the organization the request names, with a staff membership there.
