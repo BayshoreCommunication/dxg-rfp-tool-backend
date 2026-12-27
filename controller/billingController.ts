@@ -5,7 +5,8 @@ import type { PlanStaff } from "../src/modules/entitlements/application/manageOr
 import type { Billing, BillingMember } from "../src/modules/billing/application/billing";
 import { BillingError } from "../src/modules/billing/domain/billing";
 import type { BillingSummary } from "../src/modules/billing/application/billingSummary";
-import { billing as defaultBilling, billingSummary as defaultSummary } from "../src/modules/billing/composition";
+import type { BillingOverview } from "../src/modules/billing/application/billingOverview";
+import { billing as defaultBilling, billingOverview as defaultOverview, billingSummary as defaultSummary } from "../src/modules/billing/composition";
 
 // Subscriptions phase 3a: Stripe checkout, the Stripe portal, staff price creation and the webhook.
 
@@ -42,6 +43,7 @@ const fail = (res: Response, error: unknown): void => {
 export const createBillingController = (
   service: Billing = defaultBilling,
   summarize: (member: BillingMember) => Promise<BillingSummary> = defaultSummary,
+  overview: (staff: PlanStaff) => Promise<BillingOverview> = defaultOverview,
 ) => {
   const handle = (run: (req: AuthRequest) => Promise<unknown>) => async (req: AuthRequest, res: Response) => {
     try {
@@ -63,6 +65,19 @@ export const createBillingController = (
         }
         console.error("Billing summary error:", error instanceof Error ? error.name : "unknown");
         res.status(500).json({ success: false, code: "BILLING_SUMMARY_ERROR", message: "Request failed" });
+      }
+    },
+    /** Phase 5a: the admin billing overview. Staff only. A failure is ours: 500, never a provider error. */
+    async overview(req: AuthRequest, res: Response) {
+      try {
+        res.status(200).json({ success: true, data: await overview(staffFrom(req)) });
+      } catch (error) {
+        if (error instanceof BillingError) {
+          res.status(error.status).json({ success: false, code: error.code, message: error.message });
+          return;
+        }
+        console.error("Billing overview error:", error instanceof Error ? error.name : "unknown");
+        res.status(500).json({ success: false, code: "BILLING_OVERVIEW_ERROR", message: "Request failed" });
       }
     },
     checkout: handle((req) => service.checkout(memberFrom(req), body(req))),

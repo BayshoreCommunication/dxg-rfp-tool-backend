@@ -1,6 +1,8 @@
 import { planCatalog } from "../entitlements/infrastructure/postgresPlanCatalog";
 import { createBilling } from "./application/billing";
 import { createBillingSummary } from "./application/billingSummary";
+import { createBillingOverview } from "./application/billingOverview";
+import { mongoBillingOverview } from "./infrastructure/mongoBillingOverview";
 import { createOwnerNotices } from "./application/ownerNotices";
 import { blockedOrganizationIds, organizationBlockGate } from "../organizationBlock/organizationBlockGate";
 import { activeCustomerOrganizations, mongoOwnerRecipients } from "./infrastructure/mongoOwnerRecipients";
@@ -36,6 +38,14 @@ export const billingSummary = createBillingSummary({
   settings: postgresBillingSettings,
   catalog: () => planCatalog(),
   gateway: billingGateway,
+});
+
+/* Phase 5a: the admin billing overview. */
+export const billingOverview = createBillingOverview({
+  source: mongoBillingOverview,
+  prices: postgresBillingPrices,
+  settings: postgresBillingSettings,
+  catalog: () => planCatalog(),
 });
 
 /* Phase 4d: emails to the Owner. */
