@@ -4,6 +4,7 @@ import SecurityAuditEvent from "../../../../modal/securityAuditEventModel";
 import { PLAN_AUDIT } from "../../entitlements/application/manageOrganizationPlans";
 import { isBillingInterval } from "../domain/billing";
 import type { BillingOverviewSource, OverviewOrganization, PlanChangeRecord } from "../application/billingOverview";
+import type { ReconciliationChanges } from "../application/billingAlerts";
 
 /* Phase 5a. The admin billing overview reads across organizations, for RFPilot staff only (the route
    is staff-only and the service checks the account): each active organization's plan and stored
@@ -55,4 +56,20 @@ export const mongoBillingOverview: BillingOverviewSource = {
       }),
     };
   },
+};
+
+/* Phase 5e. Plan changes the nightly check against Stripe made (billing writes them with
+   metadata.billingSource "reconciliation"), newest first: each means a webhook was lost. */
+export const mongoReconciliationChanges = async (since: Date, limit: number): Promise<ReconciliationChanges> => {
+  // scope-exempt: a staff-only platform report across every organization (phase 5e).
+  const docs = await SecurityAuditEvent.find({ action: PLAN_AUDIT.changed, "metadata.billingSource": "reconciliation", createdAt: { $gte: since } })
+    .select("organizationId createdAt metadata.fromPlan metadata.toPlan")
+    .sort({ createdAt: -1 }).limit(limit + 1).lean<Array<Record<string, unknown>>>();
+  const changes = docs.slice(0, limit).flatMap((doc) => {
+    const metadata = (doc.metadata ?? {}) as Record<string, unknown>;
+    return doc.createdAt instanceof Date && doc.organizationId
+      ? [{ organizationId: String(doc.organizationId), at: doc.createdAt, fromPlan: text(metadata.fromPlan), toPlan: text(metadata.toPlan) }]
+      : [];
+  });
+  return { changes, truncated: docs.length > limit };
 };

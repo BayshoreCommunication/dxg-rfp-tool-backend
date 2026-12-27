@@ -7,9 +7,11 @@ import { BillingError } from "../src/modules/billing/domain/billing";
 import type { BillingSummary } from "../src/modules/billing/application/billingSummary";
 import type { BillingOverview } from "../src/modules/billing/application/billingOverview";
 import type { OrganizationBillingDetail } from "../src/modules/billing/application/organizationBilling";
+import type { BillingAlerts } from "../src/modules/billing/application/billingAlerts";
 import { UsageMeteringError } from "../src/modules/usageMetering/domain";
 import {
   billing as defaultBilling,
+  billingAlerts as defaultAlerts,
   billingOverview as defaultOverview,
   billingSummary as defaultSummary,
   organizationBilling as defaultOrganizationBilling,
@@ -52,6 +54,7 @@ export const createBillingController = (
   summarize: (member: BillingMember) => Promise<BillingSummary> = defaultSummary,
   overview: (staff: PlanStaff) => Promise<BillingOverview> = defaultOverview,
   organizationBilling: (staff: PlanStaff, organizationId: unknown) => Promise<OrganizationBillingDetail> = defaultOrganizationBilling,
+  alerts: (staff: PlanStaff) => Promise<BillingAlerts> = defaultAlerts,
 ) => {
   const handle = (run: (req: AuthRequest) => Promise<unknown>) => async (req: AuthRequest, res: Response) => {
     try {
@@ -99,6 +102,19 @@ export const createBillingController = (
         }
         console.error("Organization billing error:", error instanceof Error ? error.name : "unknown");
         res.status(500).json({ success: false, code: "ORGANIZATION_BILLING_ERROR", message: "Request failed" });
+      }
+    },
+    /** Phase 5e: the staff billing alerts. Staff only; recorded on the staff side. A failure is ours: 500. */
+    async alerts(req: AuthRequest, res: Response) {
+      try {
+        res.status(200).json({ success: true, data: await alerts(staffFrom(req)) });
+      } catch (error) {
+        if (error instanceof BillingError) {
+          res.status(error.status).json({ success: false, code: error.code, message: error.message });
+          return;
+        }
+        console.error("Billing alerts error:", error instanceof Error ? error.name : "unknown");
+        res.status(500).json({ success: false, code: "BILLING_ALERTS_ERROR", message: "Request failed" });
       }
     },
     checkout: handle((req) => service.checkout(memberFrom(req), body(req))),
