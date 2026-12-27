@@ -1,5 +1,7 @@
 import { isPlanStaff, type PlanStaff } from "../../entitlements/application/manageOrganizationPlans";
-import { STAFF_MEMBER_AUDIT, StaffAccessError, StaffMemberError, unmanageableStanding, type StaffMemberDirectory } from "../domain";
+import type { MemberUsageSummary } from "../../usageMetering/application";
+import type { UsageTotals } from "../../usageMetering/domain";
+import { STAFF_MEMBER_AUDIT, STAFF_MEMBER_USAGE_AUDIT, StaffAccessError, StaffMemberError, unmanageableStanding, type StaffMemberDirectory } from "../domain";
 import { staffMemberView, type StaffContentAudit } from "./readOrganizationContent";
 
 /* The staff read of ONE member of a customer organization, and the request helpers the staff
@@ -27,7 +29,32 @@ export const STAFF_REASON_MAX = 500;
 type Dependencies = {
   directory: StaffMemberDirectory;
   audit: StaffContentAudit;
+  /** Phase 5d: one member's AI usage and proposals created, for the member usage read. */
+  usage?: {
+    summarize(organizationId: string, userId: string, window: { from: Date; to: Date }): Promise<MemberUsageSummary>;
+    proposalsByMonth(organizationId: string, userId: string, from: Date, to: Date): Promise<Map<string, number>>;
+  };
+  now?: () => Date;
 };
+
+/** Twelve UTC months, this one included. */
+export const MEMBER_USAGE_MONTHS = 12;
+
+export type StaffMemberUsage = {
+  organizationId: string;
+  member: { userId: string; name: string | null; status: string };
+  from: string;
+  to: string;
+  /** Every month of the window, oldest first, zeros included. */
+  months: Array<{ month: string } & UsageTotals & { proposalsCreated: number }>;
+  byFeature: MemberUsageSummary["byFeature"];
+  total: UsageTotals & { proposalsCreated: number };
+  unpricedModels: string[];
+  unratedRuns: number;
+};
+
+const monthKey = (date: Date) => date.toISOString().slice(0, 7);
+const zero = (): UsageTotals => ({ runs: 0, credits: 0, inputTokens: 0, outputTokens: 0, costMicros: 0 });
 
 type Attempt = {
   staff: PlanStaff;
@@ -141,6 +168,43 @@ export const createStaffMemberManagement = (dependencies: Dependencies) => {
         if (!found) throw memberNotFound();
         await recordAllowed(current, "member", { resource: "member" });
         return { organizationId: organization, member: staffMemberView(found.member), version: found.version };
+      }),
+
+    /* Phase 5d: one member's credits, AI runs, provider cost and proposals created per month over
+       the last twelve months. Counts and totals only, no proposal content and no email. Same
+       checks and the same kind of staff-side event as the member read. */
+    memberUsage: (staff: PlanStaff, organizationId: string, userId: string): Promise<StaffMemberUsage> =>
+      attempt(staff, STAFF_MEMBER_USAGE_AUDIT.read, { organizationId, memberUserId: userId }, async (current) => {
+        const usage = dependencies.usage;
+        if (!usage) throw new StaffAccessError("MEMBER_USAGE_UNAVAILABLE", "Member usage is not available.", 503);
+        validate(current);
+        const organization = await organizationOf(current);
+        const found = await directory.member(organization, current.memberUserId);
+        if (!found) throw memberNotFound();
+        const now = dependencies.now?.() ?? new Date();
+        const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (MEMBER_USAGE_MONTHS - 1), 1));
+        const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+        const [summary, proposals] = await Promise.all([
+          usage.summarize(organization, current.memberUserId, { from, to }),
+          usage.proposalsByMonth(organization, current.memberUserId, from, to),
+        ]);
+        const byMonth = new Map(summary.byMonth.map(({ month, ...totals }) => [month, totals]));
+        const months = Array.from({ length: MEMBER_USAGE_MONTHS }, (_, index) => {
+          const month = monthKey(new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + index, 1)));
+          return { month, ...(byMonth.get(month) ?? zero()), proposalsCreated: proposals.get(month) ?? 0 };
+        });
+        await recordAllowed(current, "member_usage", { resource: "member_usage" });
+        return {
+          organizationId: organization,
+          member: { userId: found.member.userId, name: found.member.name, status: found.member.status },
+          from: from.toISOString(),
+          to: to.toISOString(),
+          months,
+          byFeature: summary.byFeature,
+          total: { ...summary.total, proposalsCreated: months.reduce((sum, row) => sum + row.proposalsCreated, 0) },
+          unpricedModels: summary.unpricedModels,
+          unratedRuns: summary.unratedRuns,
+        };
       }),
   };
 };

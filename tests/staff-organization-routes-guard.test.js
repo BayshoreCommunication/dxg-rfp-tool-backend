@@ -63,6 +63,7 @@ const EXPECTED = [
   "GET /api/v1/admin/organizations/:organizationId/billing                                 routes/adminOrganizationBillingRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/members                                 routes/adminOrganizationContentRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/members/:userId                         routes/adminOrganizationMembersRoute.ts",
+  "GET /api/v1/admin/organizations/:organizationId/members/:userId/usage                   routes/adminOrganizationMembersRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/proposals                               routes/adminOrganizationContentRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/proposals/:proposalId                   routes/adminOrganizationContentRoute.ts",
   "GET /api/v1/admin/organizations/:organizationId/proposals/:proposalId/vendor-responses  routes/adminOrganizationContentRoute.ts",
@@ -105,7 +106,7 @@ test("under /admin/organizations/:organizationId the only routes that are not a 
 
   const staff = all.filter((route) => STAFF_ORGANIZATION.test(route.path));
   const listed = staff.map((route) => `${route.method} ${route.path} ${route.file}`).sort();
-  assert.equal(staff.length, 15, `expected the 15 staff organization routes, found ${staff.length}:\n${listed.join("\n")}`);
+  assert.equal(staff.length, 16, `expected the 16 staff organization routes, found ${staff.length}:\n${listed.join("\n")}`);
   assert.deepEqual(listed, [...EXPECTED].sort());
   // The rule itself, stated on what was found and not on the list above.
   const writes = staff.filter((route) => route.method !== "GET").map((route) => `${route.method} ${route.path}`).sort();
@@ -113,7 +114,7 @@ test("under /admin/organizations/:organizationId the only routes that are not a 
     "POST /api/v1/admin/organizations/:organizationId/block",
     "POST /api/v1/admin/organizations/:organizationId/reactivate",
   ]);
-  assert.equal(staff.filter((route) => route.method === "GET").length, 13);
+  assert.equal(staff.filter((route) => route.method === "GET").length, 14);
   // None of the removed routes is registered, under any mount.
   const everything = new Set(all.map((route) => `${route.method} ${route.path}`));
   assert.equal(REMOVED.length, 12);
@@ -187,11 +188,12 @@ test("the staff write code is gone, not only unrouted: no staff actor, no staff 
   for (const file of [...staffFiles, "controller/adminOrganizationMembersController.ts", "controller/adminOrganizationTeamsController.ts", "routes/adminOrganizationMembersRoute.ts", "routes/adminOrganizationTeamsRoute.ts"]) {
     assert.doesNotMatch(codeOf(read(file)), /modules\/organizationMembers\/|modules\/teams\/|organizationMembersController|teamsController|auth\/composition/, file);
   }
-  // The services behind the two remaining member and team routes have one method each: the read.
+  // The services behind the remaining member and team routes only read: the member, the member's
+  // usage over time (phase 5d, counts only) and the team.
   const { staffMemberManagement, staffTeamManagement, staffOrganizationBlock } = require("../src/modules/staffAccess/composition");
-  assert.deepEqual([Object.keys(staffMemberManagement), Object.keys(staffTeamManagement)], [["member"], ["team"]]);
+  assert.deepEqual([Object.keys(staffMemberManagement), Object.keys(staffTeamManagement)], [["member", "memberUsage"], ["team"]]);
   assert.deepEqual(Object.keys(staffOrganizationBlock).sort(), ["block", "reactivate"]);
   const { adminOrganizationMembersController } = require("../controller/adminOrganizationMembersController");
   const { adminOrganizationTeamsController } = require("../controller/adminOrganizationTeamsController");
-  assert.deepEqual([Object.keys(adminOrganizationMembersController), Object.keys(adminOrganizationTeamsController)], [["member"], ["team"]]);
+  assert.deepEqual([Object.keys(adminOrganizationMembersController), Object.keys(adminOrganizationTeamsController)], [["member", "usage"], ["team"]]);
 });

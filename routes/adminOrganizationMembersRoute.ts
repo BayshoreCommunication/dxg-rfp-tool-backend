@@ -31,5 +31,8 @@ const staff = [authenticate, authorize("admin", "super_admin", "superadmin")];
 
 // One member, with the membership's `version` (the members list does not carry it).
 router.get("/admin/organizations/:organizationId/members/:userId", ...staff, staffContentReads, controller.member);
+// Phase 5d: one member's credits, AI runs and proposals created per month (counts only). Recorded
+// in the staff organization like the member read; it shares the content read limit.
+router.get("/admin/organizations/:organizationId/members/:userId/usage", ...staff, staffContentReads, controller.usage);
 
 export default router;
