@@ -1,5 +1,6 @@
 import { createNotification } from "./notificationService";
 import Proposal from "../modal/proposalsModel";
+import type { IProposal } from "../modal/proposalsModel";
 import Settings, { type ISettings } from "../modal/settingsModel";
 import { proposalLifecycle } from "../src/modules/proposalLifecycle/composition";
 import { blockedOrganizationIds } from "../src/modules/organizationBlock/organizationBlockGate";
@@ -9,6 +10,9 @@ import { blockedOrganizationIds } from "../src/modules/organizationBlock/organiz
    swept, reminded or emailed while the block lasts; each job treats it like any other on its
    first run after a reactivation. A failed read of the blocked set fails that run (caught and
    logged like any other error of the job), so nothing destructive is done on a guess. */
+
+// mongoose.Types.ObjectId, named through the model this file already imports (no new import).
+type ProposalObjectId = NonNullable<IProposal["organizationId"]>;
 
 const parseExpiryDays = (expirySetting?: string): number | null => {
   if (!expirySetting || typeof expirySetting !== "string") return null;
@@ -109,7 +113,7 @@ export const purgeArchivedProposals = async () => {
     const { purgeProposalArtifacts, finishStrandedProposalPurges } = await import("../src/modules/dataFoundation/purgeProposalArtifacts");
     const candidates = (await Proposal.find({ isArchived: true, archivedAt: { $lte: thirtyDaysAgo } })
       .select("_id organizationId")
-      .lean<{ _id: unknown; organizationId?: unknown }[]>())
+      .lean<{ _id: ProposalObjectId; organizationId?: ProposalObjectId }[]>())
       .filter((doc) => !blocked.has(String(doc.organizationId ?? "")));
     if (candidates.length) {
       // Marked BEFORE anything is removed, and never unmarked: the first purge step cannot be
@@ -120,7 +124,7 @@ export const purgeArchivedProposals = async () => {
       await Proposal.updateMany({ ...stillArchived, purgeStarted: { $ne: true } }, { $set: { purgeStarted: true, purgeStartedAt: new Date() } }, { timestamps: false });
       const doomed = await Proposal.find({ ...stillArchived, purgeStarted: true })
         .select("_id organizationId")
-        .lean<{ _id: unknown; organizationId?: unknown }[]>();
+        .lean<{ _id: ProposalObjectId; organizationId?: ProposalObjectId }[]>();
       // Propagate to private storage and Postgres source rows BEFORE the Mongo
       // delete. Done the other way round, a crash between the two steps strands
       // document bytes with nothing left to identify them; this order leaves the
@@ -236,6 +240,39 @@ export const runDomainVerificationSweep = async () => {
   }
 };
 
+// Subscriptions phase 3b. Hourly: organizations past their grace period after a failed payment;
+// and, when the last full check finished over 23 hours ago (so a worker restarted more often than
+// daily still runs it), every live subscription. Both re-read Stripe; with Stripe not set up they
+// do nothing. A run still going (Stripe slow) isn't started twice. Counts only: never customer or
+// card details.
+let billingRunning = false;
+let lastReconciledAt = 0;
+export const runBillingChecks = async () => {
+  if (billingRunning) return;
+  billingRunning = true;
+  try {
+    const { billing } = await import("../src/modules/billing/composition");
+    for (const kind of ["grace", "reconcile"] as const) {
+      if (kind === "reconcile" && Date.now() - lastReconciledAt <= 23 * 60 * 60 * 1000) continue;
+      try {
+        const result = kind === "grace" ? await billing.sweepGrace() : await billing.reconcile();
+        if (kind === "reconcile") lastReconciledAt = Date.now();
+        if (result.checked > 0) {
+          console.log(`[Cron] Billing ${kind}: ${result.checked} checked, ${result.applied} updated, ${result.unchanged} unchanged, ${result.failed} failed${result.stopped ? ", stopped after repeated failures" : ""}`);
+        }
+      } catch (error) {
+        const code = (error as { code?: unknown })?.code;
+        if (code === "BILLING_NOT_CONFIGURED") return;
+        console.error(`[Cron] Billing ${kind} failed`, typeof code === "string" ? code : (error as { name?: unknown })?.name ?? "unknown");
+      }
+    }
+  } catch {
+    console.error("[Cron] Billing checks failed");
+  } finally {
+    billingRunning = false;
+  }
+};
+
 export const startCronJobs = () => {
   // Run once immediately on startup
   runExpirationCheck();
@@ -276,6 +313,16 @@ export const startCronJobs = () => {
   setInterval(() => {
     void runDomainVerificationSweep();
   }, 15 * 60 * 1000);
+
+  // An organization past its grace period falls back within the hour; every subscription is
+  // compared with Stripe once a day, so a lost webhook is caught.
+  // Starts a few minutes after the worker, so a deploy doesn't add Stripe calls to its own start.
+  setTimeout(() => {
+    void runBillingChecks();
+  }, 5 * 60 * 1000);
+  setInterval(() => {
+    void runBillingChecks();
+  }, 60 * 60 * 1000);
 
   // Read-only, so it also runs on startup and gives a deploy an immediate reading.
   void runOrphanedProposalCheck();

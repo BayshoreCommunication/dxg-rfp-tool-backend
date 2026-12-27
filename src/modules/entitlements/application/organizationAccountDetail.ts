@@ -1,4 +1,5 @@
-import { entitlementsOf } from "../domain/plans";
+import { entitlementsOf, type CatalogSource } from "../domain/plans";
+import type { PlanCatalog } from "../domain/planCatalog";
 import {
   PlanManagementError,
   isPlanStaff,
@@ -74,6 +75,8 @@ type Dependencies = {
   passwordSignInEnabled?: () => boolean;
   clock?: () => Date;
   env?: NodeJS.ProcessEnv;
+  /** The plan catalog, refreshed when due. Tests pass `env` instead to use the built-in plans. */
+  catalog?: () => Promise<PlanCatalog>;
 };
 
 const standingOf = (organization: OrganizationAccountRecord, staffAccounts: number) => {
@@ -102,7 +105,8 @@ const memberCounts = (groups: OrganizationAccountFacts["memberGroups"]) => {
 
 export const createOrganizationAccountDetail = (dependencies: Dependencies) => {
   const { source, planHistory, audit } = dependencies;
-  const env = () => dependencies.env ?? process.env;
+  const catalogNow = async (): Promise<CatalogSource> =>
+    dependencies.env ?? (dependencies.catalog ? await dependencies.catalog() : process.env);
   const now = () => (dependencies.clock ? dependencies.clock() : new Date());
 
   const lastPlanChange = async (organizationId: string) => {
@@ -141,7 +145,7 @@ export const createOrganizationAccountDetail = (dependencies: Dependencies) => {
       });
 
       const [facts, planChange] = await Promise.all([source.facts(organization.id, now()), lastPlanChange(organization.id)]);
-      const entitlements = entitlementsOf(organization, env());
+      const entitlements = entitlementsOf(organization, await catalogNow());
       const members = memberCounts(facts.memberGroups);
       const ssoEnabled = facts.ssoStatus === "active";
       const passwordEnabled = dependencies.passwordSignInEnabled ? dependencies.passwordSignInEnabled() : true;

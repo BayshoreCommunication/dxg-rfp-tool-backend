@@ -148,7 +148,7 @@ after(async () => {
       SupportTicket.collection.deleteMany({ organizationId: { $in: rawOrganizations } }),
       VendorSubmissionDraft.collection.deleteMany({ organizationId: { $in: rawOrganizations } }),
     ]);
-    const created = await User.find({ email: { $in: emails } }).select("organizationId").lean();
+    const created = await User.find({ email: { $in: emails } }).select("organizationId").lean<{ organizationId: mongoose.Types.ObjectId }[]>();
     await OrganizationMembership.collection.deleteMany({ organizationId: { $in: [dxg.org, ...created.map((user) => user.organizationId)] } });
     await Organization.deleteMany({ _id: { $in: created.map((user) => user.organizationId) }, slug: { $not: /^intg-members-/ } });
     await User.deleteMany({ email: { $in: emails } });

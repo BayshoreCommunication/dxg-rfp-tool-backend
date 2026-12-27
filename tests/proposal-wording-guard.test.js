@@ -80,7 +80,7 @@ const ALLOWED = [
   ["src/modules/requirementRegistry/generator.ts", 'rfp: "RFP"', "acronym table for derived requirement titles (AI input, stored)"],
 
   // ── Read by operators or by code only.
-  ["src/modules/entitlements/domain/plans.ts", "PLAN_FREE_TRIAL_PROPOSAL_LIMIT must be a whole number of RFPs", "startup error for a bad environment value"],
+  ["src/modules/entitlements/domain/planCatalog.ts", "PLAN_FREE_TRIAL_PROPOSAL_LIMIT must be a whole number of RFPs", "startup error for a bad environment value"],
   ["src/modules/organizationMembers/infrastructure/mongoMembershipStore.ts", 'super("member owns RFPs")', "internal error, caught in the same file"],
   ["src/modules/organizationMembers/infrastructure/mongoMembershipStore.ts", 'super("selected RFPs not owned")', "internal error, caught in the same file"],
   ["controller/proposalTemplatesController.ts", 'console.error("RFP template error:"', "server log line"],

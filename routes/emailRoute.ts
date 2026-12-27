@@ -25,6 +25,8 @@ router.get("/vendor-click/:trackingId", markVendorResponseClicked);
 const invitationsNeedVendorResponses = requirePlanFeatureUnless(
   (req) => req.body?.kind === "question",
   "vendorResponses",
+  // Phase 2c: switchable, report_only until staff turn it on.
+  "sendToVendors",
 );
 router.post("/send", authenticate, invitationsNeedVendorResponses, sendProposalEmailCampaign);
 router.get("/", authenticate, getEmailCampaigns);

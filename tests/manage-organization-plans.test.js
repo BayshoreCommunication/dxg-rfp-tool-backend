@@ -89,8 +89,8 @@ test("AC: staff see each customer organization's plan and RFPs created against t
   // No stored plan or counter reads as the free trial with nothing used.
   assert.deepEqual({ plan: beta.plan, proposals: beta.proposals }, { plan: "free_trial", proposals: { created: 0, limit: 2, remaining: 2, canCreate: true } });
   assert.deepEqual(result.plans, [
-    { id: "free_trial", proposalLimit: 2, features: { vendorResponses: false, proposalIntelligence: false } },
-    { id: "full_access", proposalLimit: null, features: { vendorResponses: true, proposalIntelligence: true } },
+    { id: "free_trial", name: "Free trial", proposalLimit: 2, features: { vendorResponses: false, proposalIntelligence: false } },
+    { id: "full_access", name: "Full access", proposalLimit: null, features: { vendorResponses: true, proposalIntelligence: true } },
   ]);
   assert.deepEqual(result.pagination, { page: 1, perPage: 20, total: 3, totalPages: 1, hasNextPage: false, hasPrevPage: false });
 
@@ -122,7 +122,7 @@ test("AC: changing a plan applies it and writes one audit event in that organiza
     { organizationId: event.organizationId, actorUserId: event.actorUserId, action: event.action, targetId: event.targetId, reason: event.reason, correlationId: event.correlationId, metadata: event.metadata },
     {
       organizationId: ACME, actorUserId: STAFF, action: "organization.plan_changed", targetId: ACME, reason: "staff_plan_change", correlationId: "corr-staff",
-      metadata: { fromPlan: "free_trial", toPlan: "full_access", proposalsCreated: 2, actorAccountType: "admin", actorOrganizationId: STAFF_ORG, note: "Paid by invoice" },
+      metadata: { fromPlan: "free_trial", toPlan: "full_access", toPlanVersion: 1, proposalsCreated: 2, actorAccountType: "admin", actorOrganizationId: STAFF_ORG, note: "Paid by invoice" },
     },
   );
   assert.deepEqual(result.history, [{ at: event.createdAt, fromPlan: "free_trial", toPlan: "full_access", note: "Paid by invoice", changedBy: { id: STAFF, name: "Staff Agent" } }]);

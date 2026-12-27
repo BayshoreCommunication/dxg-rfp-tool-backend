@@ -9,8 +9,12 @@ import { beginProviderAttempt, completeProviderAttempt } from "../src/modules/li
 import { summarizeUsage } from "../src/modules/usageMetering/domain";
 import { postgresUsageRepository } from "../src/modules/usageMetering/postgresUsageRepository";
 import { lockAiRun, recordAiAttemptUsage, recordProposalCreated, reservedCredits, withOrganizationTenant } from "../src/modules/usageMetering/usageLedger";
+import mongoose from "mongoose";
+import OrganizationMembership from "../modal/organizationMembershipModel";
+import User from "../modal/userModel";
+import { organizationUsageSource } from "../src/modules/usageMetering/organizationUsageSource";
 import { TEST_APP_ROLE_URL } from "./env";
-import { ensureAppRole, ensureMigrated, ensureServices, randomMongoId, seedTenant, type Tenant } from "./setup";
+import { connectMongo, disconnectMongo, ensureAppRole, ensureMigrated, ensureServices, randomMongoId, seedTenant, type Tenant } from "./setup";
 
 let appPool: Pool;
 let a: Tenant;
@@ -46,6 +50,7 @@ before(async () => {
 });
 
 after(async () => {
+  await disconnectMongo().catch(() => undefined);
   await appPool?.end();
   await closePostgres();
 });
@@ -229,4 +234,33 @@ test("a run or proposal a tenant move took to another organization is not charge
   assert.equal(await recordProposalCreated({ organizationMongoId: to.organizationMongoId, proposalMongoId: proposal, memberUserMongoId: null, createdAt: new Date() }), false);
   assert.deepEqual(await balanceOf(from), { proposals: 1, consumed: 10, adjusted: 0 });
   assert.deepEqual(await balanceOf(to), { proposals: 0, consumed: 0, adjusted: 0 });
+});
+
+test("phase 4b: the usage page reads only its own organization's events, and names only its own members", async () => {
+  const h = await seedTenant("Usage H");
+  const other = await seedTenant("Usage I");
+  const member = randomMongoId();
+  const outsider = randomMongoId();
+  await recordProposalCreated({ organizationMongoId: h.organizationMongoId, proposalMongoId: randomMongoId(), memberUserMongoId: member, createdAt: new Date() });
+  await recordProposalCreated({ organizationMongoId: h.organizationMongoId, proposalMongoId: randomMongoId(), memberUserMongoId: outsider, createdAt: new Date() });
+  await recordProposalCreated({ organizationMongoId: other.organizationMongoId, proposalMongoId: randomMongoId(), memberUserMongoId: member, createdAt: new Date() });
+  const month = new Date().toISOString().slice(0, 7);
+  const next = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString().slice(0, 7);
+  const rows = await organizationUsageSource.rows(h.organizationMongoId, month, next);
+  assert.deepEqual(rows.filter((row) => row.eventType === "proposal_created").map((row) => [row.memberUserMongoId, row.events]).sort(),
+    [[member, 1], [outsider, 1]].sort(), "B's proposal by the same person isn't counted here");
+
+  await connectMongo();
+  const id = (value: string) => new mongoose.Types.ObjectId(value);
+  await User.collection.insertMany([
+    { _id: id(member), name: "Usage Member", email: `usage-${member}@example.com` },
+    { _id: id(outsider), name: "Someone Else", email: `usage-${outsider}@example.com` },
+  ]);
+  await OrganizationMembership.collection.insertMany([
+    { organizationId: id(h.organizationMongoId), userId: id(member), roles: ["planner"], status: "removed" },
+    { organizationId: id(other.organizationMongoId), userId: id(outsider), roles: ["planner"], status: "active" },
+  ]);
+  const people = await organizationUsageSource.members(h.organizationMongoId, [member, outsider]);
+  assert.deepEqual(people.get(member), { name: "Usage Member", email: `usage-${member}@example.com`, active: false }, "a former member is still named");
+  assert.equal(people.has(outsider), false, "a member of another organization is never named here");
 });

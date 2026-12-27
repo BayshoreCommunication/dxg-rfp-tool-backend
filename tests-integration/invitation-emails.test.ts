@@ -14,7 +14,7 @@ import { closePostgres } from '../config/postgres';
 
 const DAY = 24 * 60 * 60 * 1000;
 const tag = randomMongoId().slice(0, 10);
-const organizationIds: unknown[] = [];
+const organizationIds: mongoose.Types.ObjectId[] = [];
 let clock = new Date();
 const sent: InvitationEmail[] = [];
 let failNext = 0;

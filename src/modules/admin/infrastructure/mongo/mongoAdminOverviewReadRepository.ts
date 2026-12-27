@@ -1,12 +1,13 @@
 import EmailCampaign from "../../../../../modal/emailModel";
 import Proposal from "../../../../../modal/proposalsModel";
-import User from "../../../../../modal/userModel";
+import User, { type IUser } from "../../../../../modal/userModel";
 import type { AdminOverviewReadRepository } from "../../domain/ports/adminOverviewReadRepository";
 import { accountUsage } from "./accountUsageCounts";
 import { tenantObjectId } from "../../../shared/tenancy/tenantContext";
 
+const STAFF_ROLES: NonNullable<IUser["role"]>[] = ["admin", "super_admin", "superadmin"];
 const CLIENT_ROLE_FILTER = {
-  role: { $nin: ["admin", "super_admin", "superadmin"] },
+  role: { $nin: STAFF_ROLES },
 };
 
 export const mongoAdminOverviewReadRepository: AdminOverviewReadRepository = {

@@ -14,6 +14,10 @@ import {
 } from "../controller/platformAssistantController";
 import { authenticate, authorizeAction } from "../middleware/auth";
 
+import { requirePlanFeature } from "../src/modules/entitlements/http/planGate";
+// Phase 2c: switchable, report_only until staff turn it on. Reading, renaming and deleting threads
+// stay open on every plan; starting a thread and asking a question are the checked uses.
+const assistantPlan = requirePlanFeature("assistant");
 const router = Router();
 
 router.get(
@@ -44,6 +48,7 @@ router.post(
   "/assistant/threads",
   authenticate,
   authorizeAction("assistant:use"),
+  assistantPlan,
   createAssistantThread,
 );
 router.get(
@@ -80,6 +85,7 @@ router.post(
   "/assistant/threads/:threadId/messages",
   authenticate,
   authorizeAction("assistant:use"),
+  assistantPlan,
   streamAssistantMessage,
 );
 

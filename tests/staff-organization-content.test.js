@@ -448,7 +448,7 @@ test("the Mongo reader names the path's organization in every query on customer 
         : /organizationId: (organization\b|oid\(organizationId\))/.test(args) || args === "filter";
   assert.deepEqual(calls.filter((call) => !scoped(call)).map((call) => `${call.model}.${call.method}(${call.args})`), []);
   // `filter` is the invitation filter, which is built from the path's organization.
-  assert.match(code, /const filter = \{ organizationId: oid\(organizationId\), status: "pending" \};/);
+  assert.match(code, /const filter = \{ organizationId: oid\(organizationId\), status: "pending"(?: as const)? \};/);
   // The one query with no organization is the staff directory of organization names.
   assert.deepEqual(calls.filter((call) => call.args === "{}").map((call) => `${call.model}.${call.method}`), ["Organization.find"]);
   // The check reads each call's own arguments, so a scoped neighbour can't vouch for an unscoped query.

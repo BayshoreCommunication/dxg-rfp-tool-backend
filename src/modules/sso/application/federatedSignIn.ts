@@ -12,6 +12,7 @@ import {
   type VerifiedPerson,
 } from "../domain/ssoRules";
 import type { ProviderMetadata, SsoStateStore } from "../domain/ports";
+import { PlanLimitReachedError } from "../../entitlements/domain/plans";
 
 /* Microsoft and company-OIDC sign-in (see tasks/2026-11-04-sso/IMPLEMENTATION_PLAN.md).
 
@@ -333,7 +334,15 @@ export const createFederatedSignIn = (deps: FederatedSignInDependencies) => {
        covers every other outcome. Neither writes anything for the blocked organization. */
     if (connection && !pending.inviteToken && (await deps.organizationBlocked?.(connection.organizationId))) return fail("ORGANIZATION_BLOCKED");
 
-    const outcome = await resolveAccount(pending, person, connection, correlationId);
+    let outcome: Awaited<ReturnType<typeof resolveAccount>>;
+    try {
+      outcome = await resolveAccount(pending, person, connection, correlationId);
+    } catch (error) {
+      // Every seat is taken and the seats check is on enforce (subscriptions phase 2c): the
+      // person isn't added, and the sign-in says so instead of failing.
+      if (error instanceof PlanLimitReachedError) return fail("PLAN_LIMIT_REACHED");
+      throw error;
+    }
     if ("error" in outcome) return fail(outcome.error);
     // Whatever the path that resolved the account: no handoff into a blocked organization.
     if (await deps.organizationBlocked?.(outcome.organizationId)) return fail("ORGANIZATION_BLOCKED");

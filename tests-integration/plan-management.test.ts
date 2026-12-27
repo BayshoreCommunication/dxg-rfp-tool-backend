@@ -157,7 +157,7 @@ test("AC: a plan change by staff is stored, audited in that organization, and ap
     { actor: String(event.actorUserId), targetType: event.targetType, targetId: event.targetId, decision: event.decision, reason: event.reason, metadata: event.metadata },
     {
       actor: String(dxg.staff), targetType: "organization", targetId: acme.organizationId, decision: "allowed", reason: "staff_plan_change",
-      metadata: { fromPlan: "free_trial", toPlan: "full_access", proposalsCreated: 2, actorAccountType: "admin", actorOrganizationId: String(dxg.org), note: "Launch customer" },
+      metadata: { fromPlan: "free_trial", toPlan: "full_access", toPlanVersion: 1, proposalsCreated: 2, actorAccountType: "admin", actorOrganizationId: String(dxg.org), note: "Launch customer" },
     },
   );
   // The event is in the customer's organization only.

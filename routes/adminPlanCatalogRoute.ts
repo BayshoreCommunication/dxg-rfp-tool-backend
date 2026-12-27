@@ -1,0 +1,40 @@
+import { Router } from "express";
+import { billingController } from "../controller/billingController";
+import type { Request } from "express";
+import { authenticate, authorize, type AuthRequest } from "../middleware/auth";
+import { securityRateLimit } from "../middleware/securityRateLimit";
+import { adminPlanCatalogController as controller } from "../controller/adminPlanCatalogController";
+
+// Subscriptions phase 2b, mounted at /api/v1. RFPilot staff (admin-app accounts) manage the
+// platform plan catalog and usage rates. These are platform records, not one organization's, so
+// they are not under /admin/organizations/:organizationId and its read-only rule (2026-11-24).
+// No customer role passes this guard, and the service also requires an `admins` account.
+const router = Router();
+
+const staffOnly = authorize("admin", "super_admin", "superadmin");
+const catalogWrites = securityRateLimit({
+  name: "plan-catalog-write",
+  limit: 60,
+  windowMs: 15 * 60_000,
+  identity: (req: Request) => (req as AuthRequest).user?.userId || req.ip || "unknown",
+});
+
+router.get("/admin/plan-catalog", authenticate, staffOnly, controller.read);
+router.get("/admin/plan-catalog/history", authenticate, staffOnly, controller.history);
+router.post("/admin/plan-catalog/plans", authenticate, staffOnly, catalogWrites, controller.createPlan);
+router.patch("/admin/plan-catalog/plans/:planKey", authenticate, staffOnly, catalogWrites, controller.updatePlan);
+router.put("/admin/plan-catalog/plans/:planKey/draft", authenticate, staffOnly, catalogWrites, controller.saveDraft);
+router.post("/admin/plan-catalog/plans/:planKey/draft/discard", authenticate, staffOnly, catalogWrites, controller.discardDraft);
+router.get("/admin/plan-catalog/plans/:planKey/draft/preview", authenticate, staffOnly, controller.preview);
+router.post("/admin/plan-catalog/plans/:planKey/publish", authenticate, staffOnly, catalogWrites, controller.publish);
+router.post("/admin/plan-catalog/plans/:planKey/move-organizations", authenticate, staffOnly, catalogWrites, controller.moveOrganizations);
+router.post("/admin/plan-catalog/credit-rules", authenticate, staffOnly, catalogWrites, controller.addCreditRule);
+router.post("/admin/plan-catalog/model-prices", authenticate, staffOnly, catalogWrites, controller.addModelPrice);
+router.put("/admin/plan-catalog/enforcement/:gate", authenticate, staffOnly, catalogWrites, controller.setEnforcement);
+// Subscriptions phase 3a: create the Stripe prices of a published version.
+router.post("/admin/plan-catalog/plans/:planKey/versions/:version/stripe-prices", authenticate, staffOnly, catalogWrites, billingController.createStripePrices);
+// Subscriptions phase 3b (D7): days an organization keeps its plan after a failed payment.
+router.get("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, billingController.graceDays);
+router.put("/admin/plan-catalog/billing/grace-days", authenticate, staffOnly, catalogWrites, billingController.setGraceDays);
+
+export default router;

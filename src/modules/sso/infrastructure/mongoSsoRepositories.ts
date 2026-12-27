@@ -1,4 +1,8 @@
 import mongoose from "mongoose";
+import { checkOrganizationLimit } from "../../entitlements/infrastructure/mongoOrganizationLimits";
+import { recordPlanLimitEvents } from "../../entitlements/infrastructure/postgresPlanLimitEvents";
+import { PlanLimitReachedError } from "../../entitlements/domain/plans";
+import type { LimitEvent } from "../../entitlements/domain/limits";
 import Organization from "../../../../modal/organizationModel";
 import OrganizationMembership from "../../../../modal/organizationMembershipModel";
 import SsoConnection from "../../../../modal/ssoConnectionModel";
@@ -53,13 +57,13 @@ export const mongoSsoConnectionRepository = {
     const doc = await SsoConnection.findOneAndUpdate(
       { organizationId: input.organizationId, version: input.expectedVersion },
       { $set: fields, $inc: { version: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean<ConnectionDoc | null>();
     return doc ? toStored(doc) : "version_conflict" as const;
   },
   async setStatus(organizationId: string, status: "draft" | "active") {
     const doc = await SsoConnection.findOneAndUpdate(
-      { organizationId }, { $set: { status }, $inc: { version: 1 } }, { new: true },
+      { organizationId }, { $set: { status }, $inc: { version: 1 } }, { returnDocument: "after" },
     ).lean<ConnectionDoc | null>();
     return doc ? toStored(doc) : null;
   },
@@ -111,7 +115,7 @@ const toAccount = (doc: UserDoc | null): FederatedAccount | null => doc ? {
   identities: (doc.federatedIdentities ?? []).map(({ issuer, subject }) => ({ issuer, subject })),
 } : null;
 const ACCOUNT_FIELDS = "_id organizationId isBlocked federatedIdentities role";
-const customerOnly = { role: "customer" };
+const customerOnly = { role: "customer" as const };
 
 const identityOf = (person: VerifiedPerson, at: Date) =>
   ({ provider: person.provider, issuer: person.issuer, subject: person.subject, linkedAt: at });
@@ -147,7 +151,10 @@ export const createMongoFederatedAccounts = (randomPasswordHash: () => Promise<s
     const session = await mongoose.startSession();
     try {
       let userId = "";
+      let overSeats: LimitEvent | null = null;
       await session.withTransaction(async () => {
+        // The seat check (subscriptions phase 2c), as for an accepted invitation: a refusal throws.
+        overSeats = await checkOrganizationLimit({ organizationId, key: "seats", session });
         // Upsert on a fresh id, as signup does, so the model's save hook never re-hashes the hash.
         const user = await User.findOneAndUpdate(
           { _id: new mongoose.Types.ObjectId() },
@@ -158,7 +165,7 @@ export const createMongoFederatedAccounts = (randomPasswordHash: () => Promise<s
               federatedIdentities: [identityOf(person, new Date())],
             },
           },
-          { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true, session },
+          { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true, session },
         ).select("_id").lean<{ _id: mongoose.Types.ObjectId } | null>();
         if (!user) throw new Error("SSO account was not created");
         await OrganizationMembership.create(
@@ -167,7 +174,11 @@ export const createMongoFederatedAccounts = (randomPasswordHash: () => Promise<s
         );
         userId = String(user._id);
       });
+      if (overSeats) await recordPlanLimitEvents([{ ...(overSeats as LimitEvent), memberUserMongoId: userId }]);
       return { userId };
+    } catch (error) {
+      if (error instanceof PlanLimitReachedError && error.event) await recordPlanLimitEvents([error.event]);
+      throw error;
     } finally {
       await session.endSession();
     }
@@ -176,12 +187,27 @@ export const createMongoFederatedAccounts = (randomPasswordHash: () => Promise<s
     const doc = await OrganizationMembership.findOne({ organizationId, userId }).select("status roles").lean<{ status: string; roles: string[] } | null>();
     return doc ? { status: doc.status, roles: doc.roles } : null;
   },
+  // A legacy account placed in the organization without a membership row gets one, and so takes a
+  // seat: the seat check runs in the same transaction (subscriptions phase 2c).
   async addMembership(organizationId: string, userId: string, role: "planner") {
-    await OrganizationMembership.updateOne(
-      { organizationId, userId },
-      { $setOnInsert: { organizationId, userId, roles: [role], status: "active", activatedAt: new Date() } },
-      { upsert: true },
-    );
+    const session = await mongoose.startSession();
+    let overSeats: LimitEvent | null = null;
+    try {
+      await session.withTransaction(async () => {
+        overSeats = await checkOrganizationLimit({ organizationId, key: "seats", session, exceptUserId: userId, memberUserMongoId: userId });
+        await OrganizationMembership.updateOne(
+          { organizationId, userId },
+          { $setOnInsert: { organizationId, userId, roles: [role], status: "active", activatedAt: new Date() } },
+          { upsert: true, session },
+        );
+      });
+      if (overSeats) await recordPlanLimitEvents([overSeats]);
+    } catch (error) {
+      if (error instanceof PlanLimitReachedError && error.event) await recordPlanLimitEvents([error.event]);
+      throw error;
+    } finally {
+      await session.endSession();
+    }
   },
 });
 

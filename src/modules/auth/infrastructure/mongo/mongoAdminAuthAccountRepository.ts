@@ -75,7 +75,7 @@ export const mongoAdminAuthAccountRepository: AuthAccountRepository = {
           isBlocked: false,
         },
       },
-      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
     ).select("-password").lean();
     if (!admin) throw new Error("Admin account was not created");
     await OrganizationMembership.updateOne(

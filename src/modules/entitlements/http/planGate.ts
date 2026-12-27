@@ -5,17 +5,48 @@ import {
   entitlementsOf,
   hasFeature,
   planIdOf,
-  planTable,
+  planOf,
   type OrganizationPlanState,
   type PlanFeature,
 } from "../domain/plans";
+import { builtInCatalog, type PlanCatalog } from "../domain/planCatalog";
+import { featureModeOf, isEnforcementGate, type EnforcementGate, type LimitEvent } from "../domain/limits";
+import { recordPlanLimitEvents as recordEvents } from "../infrastructure/postgresPlanLimitEvents";
 import { loadOrganizationPlanState } from "../infrastructure/mongoOrganizationEntitlements";
+import { planCatalog } from "../infrastructure/postgresPlanCatalog";
 
 // Every route file that gates a feature imports this module, so a malformed plan setting stops
-// the API at startup instead of failing requests later.
-planTable();
+// the API at startup instead of failing requests later. The plan catalog loads on the first plan
+// check, not here: importing a module must not open a database connection.
+builtInCatalog();
 
-type AuthenticatedRequest = Request & { user?: { organizationId?: string } };
+type AuthenticatedRequest = Request & { user?: { organizationId?: string; id?: string; _id?: unknown } };
+
+// What a feature check records (rfpilot.plan_limit_events). Only the switchable features have a
+// row; the features enforced before 2c refuse as they always did, with nothing recorded.
+const featureEvent = (
+  organizationId: string,
+  organization: OrganizationPlanState,
+  catalog: PlanCatalog,
+  feature: PlanFeature,
+  enforced: boolean,
+  req: Request,
+): LimitEvent => {
+  const user = (req as AuthenticatedRequest).user;
+  return {
+    organizationMongoId: organizationId,
+    gate: feature as EnforcementGate,
+    enforced,
+    planKey: planIdOf(organization, catalog),
+    planVersion: planOf(organization, catalog).version,
+    used: null,
+    allowed: null,
+    period: null,
+    memberUserMongoId: user?.id ?? (user?._id ? String(user._id) : null),
+  };
+};
+const recordable = (events: LimitEvent[]) => events.filter((event) => isEnforcementGate(event.gate));
+const recordPlanLimitEvents = (events: LimitEvent[]) => recordEvents(recordable(events));
 type LoadPlanState = (organizationId: string) => Promise<OrganizationPlanState | null>;
 
 // Both API generations read this body: older routes use success/message, /api/v1 uses title/status.
@@ -26,7 +57,9 @@ const planErrorBody = (error: PlanLimitReachedError | PlanFeatureLockedError) =>
   title: error.message,
   message: error.message,
   plan: error.plan,
-  ...(error instanceof PlanLimitReachedError ? { limit: error.limit, created: error.created } : { feature: error.feature }),
+  ...(error instanceof PlanLimitReachedError
+    ? { limit: error.limit, created: error.created, limitKey: error.limitKey, used: error.created, allowed: error.limit, period: error.period }
+    : { feature: error.feature }),
 });
 
 /** Answers a plan refusal thrown by a use case. Returns false for any other error. */
@@ -54,11 +87,18 @@ export const createRequirePlanFeature = (load: LoadPlanState) =>
           res.status(403).json({ success: false, message: "Organization is inactive or unavailable" });
           return;
         }
-        const locked = features.find((feature) => !hasFeature(organization, feature));
+        const catalog = await planCatalog();
+        const missing = features.filter((feature) => !hasFeature(organization, feature, catalog));
+        // A feature enforced before phase 2c, or one whose switch is on enforce, refuses. A
+        // switchable feature in report_only lets the request through and records the refusal it
+        // would have made.
+        const locked = missing.find((feature) => featureModeOf(catalog.enforcement, feature) !== "report_only");
         if (locked) {
-          respondIfPlanError(res, new PlanFeatureLockedError(planIdOf(organization), locked));
+          await recordPlanLimitEvents([featureEvent(organizationId, organization, catalog, locked, true, req)]);
+          respondIfPlanError(res, new PlanFeatureLockedError(planIdOf(organization, catalog), locked));
           return;
         }
+        if (missing.length) await recordPlanLimitEvents(missing.map((feature) => featureEvent(organizationId, organization, catalog, feature, false, req)));
         next();
       } catch (error) {
         next(error);
@@ -112,7 +152,7 @@ export const createRequireVendorPortalOpen = (
       if (!organizationId) return next();
       const organization = await load(organizationId);
       // An inactive organization is the grant check's and the block gate's to answer.
-      if (organization && !hasFeature(organization, "vendorResponses")) {
+      if (organization && !hasFeature(organization, "vendorResponses", await planCatalog())) {
         res.status(403).json(VENDOR_RESPONSES_CLOSED_BODY);
         return;
       }
@@ -135,7 +175,7 @@ export const createGetEntitlements = (load: LoadPlanState) =>
         res.status(404).json({ success: false, code: "ORGANIZATION_NOT_FOUND", message: "Organization not found" });
         return;
       }
-      res.status(200).json({ success: true, data: entitlementsOf(organization) });
+      res.status(200).json({ success: true, data: entitlementsOf(organization, await planCatalog()) });
     } catch (error) {
       console.error("Organization entitlements read error:", error instanceof Error ? error.name : "unknown");
       res.status(500).json({ success: false, code: "ENTITLEMENTS_ERROR", message: "Request failed" });

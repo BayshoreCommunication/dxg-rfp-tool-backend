@@ -80,7 +80,7 @@ type Plan = { counts: Record<string, number>; run: () => Promise<Record<string, 
 
 // One collection this script clears: count what matches, then delete it.
 type PurgeStep = [name: string, count: () => PromiseLike<number>, remove: () => PromiseLike<{ deletedCount?: number }>];
-const step = <T>(name: string, model: mongoose.Model<T>, filter: mongoose.FilterQuery<T>): PurgeStep => [
+const step = <T>(name: string, model: mongoose.Model<T>, filter: mongoose.QueryFilter<T>): PurgeStep => [
   name,
   () => model.countDocuments(filter),
   () => model.deleteMany(filter),

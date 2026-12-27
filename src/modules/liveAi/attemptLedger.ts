@@ -1,6 +1,10 @@
 import type { PoolClient } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { withPostgresTransaction } from "../../../config/postgres";
+import { checkCredits, loadCreditPlan, type CreditPlan } from "../entitlements/infrastructure/postgresCreditLimit";
+import type { LimitEvent } from "../entitlements/domain/limits";
+import { recordPlanLimitEvents } from "../entitlements/infrastructure/postgresPlanLimitEvents";
+import { PlanLimitReachedError } from "../entitlements/domain/plans";
 import { creditsToReserve, lockAiRun, recordAiAttemptUsage } from "../usageMetering/usageLedger";
 
 // Billing-safety ledger for live provider calls. Each attempt is committed in
@@ -30,7 +34,27 @@ const lockRun = (c: PoolClient, ctx: ProviderAttemptContext) => lockAiRun(c, ctx
 export const beginProviderAttempt = async (
   ctx: ProviderAttemptContext,
   call: { provider: string; model: string; operation: "extractStructured" | "generateFromEvidence"; idempotencyPhase?: string },
-): Promise<ProviderAttempt> =>
+): Promise<ProviderAttempt> => {
+  try {
+    // The plan is read before the transaction, so nothing slow runs while its locks are held.
+    const plan = await loadCreditPlan(ctx.organizationId);
+    const { attempt, overAllowance } = await recordAttempt(ctx, call, plan);
+    // report_only: recorded after the commit, best effort; a failed record never fails the call.
+    if (overAllowance) await recordPlanLimitEvents([overAllowance]);
+    return attempt;
+  } catch (error) {
+    // The credit check refused (enforce): nothing was recorded and the provider is not called.
+    // The refusal is recorded on its own, after the rollback.
+    if (error instanceof PlanLimitReachedError && error.event) await recordPlanLimitEvents([error.event]);
+    throw error;
+  }
+};
+
+const recordAttempt = async (
+  ctx: ProviderAttemptContext,
+  call: { provider: string; model: string; operation: "extractStructured" | "generateFromEvidence"; idempotencyPhase?: string },
+  plan: CreditPlan | null,
+): Promise<{ attempt: ProviderAttempt; overAllowance: LimitEvent | null }> =>
   withPostgresTransaction(async (c) => {
     await tenant(c, ctx.organizationId);
     // One intelligence run may issue several provider calls concurrently. The
@@ -57,11 +81,16 @@ export const beginProviderAttempt = async (
     const idempotencyKey = `${ctx.runType}:${ctx.runId}:${call.idempotencyPhase ?? call.operation}`;
     // Credits held while the call is in flight; they stop counting once the attempt settles.
     const reserved = await creditsToReserve(c, { organizationId: ctx.organizationId, feature: ctx.runType, runId: ctx.runId, at: new Date() });
+    // The plan's AI credit check (subscriptions phase 2c), after the run lock: it takes the
+    // organization's lock, and the order run then organization is the same everywhere.
+    const overAllowance = plan
+      ? await checkCredits(c, plan, { organizationId: ctx.organizationId, reserving: reserved, memberUserMongoId: actorOf(ctx) })
+      : null;
     await c.query(
       "INSERT INTO rfpilot.ai_provider_attempts(id,organization_id,run_type,run_id,attempt_number,attempt_fingerprint,state,provider,model,operation,requested_by_external_user_id,reserved_credits) VALUES($1,$2,$3,$4,$5,$6,'pending_call',$7,$8,$9,$10,$11)",
       [id, ctx.organizationId, ctx.runType, ctx.runId, attemptNumber, fingerprint, call.provider, call.model, call.operation, actorOf(ctx), reserved],
     );
-    return { id, fingerprint, idempotencyKey, attemptNumber };
+    return { attempt: { id, fingerprint, idempotencyKey, attemptNumber }, overAllowance };
   });
 
 export const completeProviderAttempt = async (

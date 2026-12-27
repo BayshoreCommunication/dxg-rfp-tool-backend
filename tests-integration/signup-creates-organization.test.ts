@@ -51,7 +51,7 @@ after(async () => {
   server?.close();
   if (mongoose.connection.readyState === 1) {
     const users = await User.find({ email: { $in: emails } }).select('_id organizationId').lean();
-    const orgIds = users.map((u) => u.organizationId).filter(Boolean);
+    const orgIds = users.map((u) => u.organizationId).filter((id): id is mongoose.Types.ObjectId => Boolean(id));
     await Promise.all([
       Proposal.deleteMany({ organizationId: { $in: orgIds } }),
       OrganizationMembership.deleteMany({ organizationId: { $in: orgIds } }),
